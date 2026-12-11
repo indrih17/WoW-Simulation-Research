@@ -33,3 +33,15 @@ The original archive is unchanged. Reusable evidence, target-selection, model an
 ## README positioning: 2026-10-09
 
 The owner identified two primary benefits: building Dungeon Route/Raid Events encounter models from logs, and investigating/improving SimulationCraft. README now leads with those workflows and retains source research, APL/build analysis, tooling, installation and evidence guidance as supporting capabilities. It explicitly distinguishes the agent workflow from the bundled Raid Events generator, which is not a raw-log parser or Dungeon Route exporter. Dungeon Route inputs/syntax and proposed engine changes require validation in the selected implementation/build. This is a documentation revision, not a new verified simulation result. A broader name was proposed but not selected; the actual skill name and installation path remain wow-raid-events.
+
+## Runtime validation and combined comparisons, 2026-12-11
+
+On SimulationCraft `77b9685c99c9b3c6f433a383fc6e387577190d7d` with WoW Live `12.1.7.71319`, a synthetic control kept the same player and event line and varied only the fight-style option. With no explicit style, JSON2 included the `UserWave` event and the trace showed both targets spawning at 4.000 seconds. With `fight_style=Patchwerk`, the event and both spawns were absent even though the run completed and still reported the simulator's tank-heal event. The source branch clears `raid_events_str` during initialization. [SimC source](https://github.com/simulationcraft/simc/blob/77b9685c99c9b3c6f433a383fc6e387577190d7d/engine/sim/sim.cpp#L2311-L2319)
+
+```text
+simc.exe druid=RouteSmoke spec=guardian level=90 actions.precombat=bear_form actions=thrash max_time=12 fixed_time=1 vary_combat_length=0 desired_targets=1 iterations=1 threads=1 seed=71319 log=1 raid_events=/adds,name=UserWave,count=2,first=4,duration=4,cooldown=60 json2=custom.json
+```
+
+For the negative control, add `fight_style=Patchwerk` before the other arguments and change the JSON output filename. Inspect `sim.raid_events` and the summon lines in both runs. This is a runtime-checked synthetic fixture for that revision.
+
+The benchmark guidance comes from a 12.1.7 Guardian comparison that ran individual fixes and a combined build, then re-ran the raid comparison with the exact talents from a logged pull. A manually added talent had activated a mechanic that the logged build did not use. A separate control kept the ally roster identical across arms when testing a mechanic that depended on an allied DoT. The guidance records those controls without publishing the private route input or treating its DPS figures as general results.

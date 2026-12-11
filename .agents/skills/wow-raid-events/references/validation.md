@@ -6,7 +6,7 @@ Check key boundaries, clock conversions, unique spawn identity, chain pulls, tar
 
 ## Configuration
 
-Inspect the expanded input: style precedes events, appends do not overwrite the route, starts are finite when intended, duration bounds are valid, bosses are classified from evidence, and baseline infrastructure creates no fictitious damage. Check actual target counts and event order, not just the requested counts. Account for jitter in approximate mode.
+Inspect the expanded input for duplicate assignments, finite starts, valid duration bounds and evidence-supported boss classifications. Check how the selected fight style initializes the event list. In a smoke run, match expected event types and names against the report and inspect actual spawns, despawns and buff applications at representative timestamps. A successful exit or unrelated default event can coexist with a missing custom route. Account for jitter in approximate mode and verify that the baseline anchor contributes no fictitious damage.
 
 ## Execution and reports
 

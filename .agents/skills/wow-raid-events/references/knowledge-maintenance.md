@@ -2,7 +2,7 @@
 
 ## Scope
 
-The owner authorized updates, commits and ordinary pushes to `indrih17/Raid-events-skill`, branch main, during joint research on 2026-10-06. Later user restrictions take precedence. This permission does not transfer to another user's fork or external service. Follow the current user's authorization in those contexts.
+The owner authorized updates, commits and ordinary pushes to `indrih17/WoW-Simulation-Research` (formerly `indrih17/Raid-events-skill`), branch main, during joint research on 2026-10-06. Later user restrictions take precedence. This permission does not transfer to another user's fork or external service. Follow the current user's authorization in those contexts.
 
 These rules operate while this skill/repository is available. They do not create background monitoring or access to other chats. Do not claim publication until push is verified.
 

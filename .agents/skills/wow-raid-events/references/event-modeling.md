@@ -1,6 +1,6 @@
 # Modeling raid events
 
-Set `fight_style` before custom events; it may initialize or clear them. `raid_events=` starts a list and `raid_events+=` appends. An accidental second assignment can erase earlier events. The [SimC RaidEvents wiki](https://github.com/simulationcraft/simc/wiki/RaidEvents) helps navigation; verify syntax against the source/build used.
+`raid_events=` starts a list and `raid_events+=` appends. A second assignment can erase earlier events. Fight-style initialization can also change the list after parsing. In SimC `77b9685c99`, explicit `fight_style=Patchwerk` clears custom raid events during initialization, regardless of where the option appears. Omit the fight-style setting for a custom event timeline on that revision and verify the resulting events in the report and debug trace. [SimC source](https://github.com/simulationcraft/simc/blob/77b9685c99c9b3c6f433a383fc6e387577190d7d/engine/sim/sim.cpp#L2311-L2319) · [RaidEvents wiki](https://github.com/simulationcraft/simc/wiki/RaidEvents)
 
 ## Fixed timeline
 

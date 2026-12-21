@@ -57,3 +57,18 @@ simc.exe druid=RouteSmoke spec=guardian level=90 actions.precombat=bear_form act
 In the exact overlay, replacing `desired_targets=1` with `active_enemies=1` failed setup (unknown option, exit 70). With `desired_targets=1`, adding `fight_style=Patchwerk` exited 0 but left only tank_heal in JSON2. The corrected overlay exited 0 in both modes with five named adds events and five summons. Exact intervals in seconds were [5,35), [5,37), [14,22), [50,170) and [80,105). Bloodlust ran from 60 to 100. In approximate mode TrashB ended at 38.219 instead of 37. These checks cover one seed and a synthetic actor. They establish neither player combat transitions nor live dungeon behavior.
 
 The coverage comments summarize the union of input lifetimes. They leave individual events intact and expose intervals to review before modeling a combat transition. Timeline validation now rejects sample objects as scalar times, ambiguous GUID whitespace and non-integer schema versions.
+
+## Real-key timeline audit, 2026-12-21
+
+Question: does the existing fixed-window King's Rest +19 scenario reproduce observed group damage windows? The private advanced v22 log (WoW 12.1.0, third start, five players) and its single-key extract gave identical late-inclusive audit output. These are two copies of one run. The scenario already uses damage windows, so this checks reconstruction fidelity on its source run. It provides no independent prediction of another key.
+
+The local CLI was the same c8555c18eb build and binary hash as the generated route test above (Live 12.1.7.71319). Use the existing scenario with GUID comments and fixed duration bounds. Input hashes and the private trace remain local. The following commands use generic filenames.
+
+```text
+simc.exe druid=RouteSmoke spec=guardian level=90 actions.precombat=bear_form actions=thrash route.simc iterations=1 threads=1 seed=71319 log=1 json2=kr.json > kr.log
+python .agents/skills/wow-raid-events/scripts/audit_route.py combat.txt kr.log route.simc --key 3 > audit.json
+```
+
+Over 1840.067 s, 89 of 98 observed GUIDs mapped to simulated actors. The [audit definitions](../.agents/skills/wow-raid-events/references/route-audit.md) yielded 5251.774 observed versus 5218.283 simulated target-seconds, 34.389 seconds with unequal counts and 193.963 versus 193.526 seconds uncovered. Nine log-only GUIDs included two point observations. No private GUIDs, player identities or raw events are bundled.
+
+With the additional --include-late option, periodic damage after a reaction flag change extended one endpoint by 447 ms. Absolute count error on shared GUIDs fell from 0.450 to 0.003 target-seconds. In a separate copy, increasing one inner window from 78.761 to 83.761 s including both bounds raised that error to 5.003 without changing the enclosing group span. This control demonstrates why duration alone can miss a discrepancy. No assertion about attackability or live combat exit follows.

@@ -9,6 +9,7 @@ Turn observed World of Warcraft encounters into documented SimulationCraft model
 
 ## Choose a reference
 
+- Compare a combat log with a simulated route: [timeline audit](references/route-audit.md).
 - Reconstruct a route: [combat logs](references/combat-log-reconstruction.md), [event modeling](references/event-modeling.md), [model limitations](references/model-limitations.md).
 - Research game data: [Warcraft CLI setup](references/warcraft-cli.md), [Wowhead, Wiki and guides](references/warcraft-content.md), [WCL and Lorrgs](references/warcraft-logs.md).
 - Inspect or compare simulations: [SimC and Raidbots](references/warcraft-simulation.md), [APL and reporting](references/apl-and-reporting.md).

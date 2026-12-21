@@ -25,6 +25,8 @@ Default damage-field is actual_amount, which can include direct/tick contributio
 
 ## Build a route overlay
 
+After simulation, [audit the trace against a combat log](route-audit.md) for missing spawns, count differences, target-seconds, downtime and pull durations.
+
 ```text
 python .agents/skills/wow-raid-events/scripts/build_route.py .agents/skills/wow-raid-events/assets/example-timeline.json --output route.simc
 python .agents/skills/wow-raid-events/scripts/build_route.py .agents/skills/wow-raid-events/assets/example-timeline.json --exact --output route-exact.simc

@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""Compare one advanced WoW key with one English SimC fixed-time log=1 trace."""
+import argparse
+import csv
+import json
+import re
+from collections import defaultdict
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from build_route import validate
+
+DAMAGE = {"SWING_DAMAGE", "SWING_DAMAGE_LANDED", "SPELL_DAMAGE",
+          "SPELL_PERIODIC_DAMAGE", "RANGE_DAMAGE"}
+RELEVANT = DAMAGE | {"CHALLENGE_MODE_START", "CHALLENGE_MODE_END", "UNIT_DIED", "COMBATANT_INFO"}
+CLOCK = re.compile(r"(\d+/\d+/\d{4} \d\d:\d\d:\d\d\.\d{3})(\d?)")
+EVENT = re.compile(r"(\d+\.\d{3}) Enemy '.*?' (summons|dismisses) (\S+)")
+STAMP = re.compile(r"(\d+\.\d{3}) ")
+
+
+def ms(value):
+    return int(value.replace(".", ""))
+
+
+def read_key(lines, key=None, include_late=False):
+    """Use millisecond wall time. Never combine attempts or mirrored files."""
+    starts = 0
+    selected = finished = False
+    version = None
+    hits, deaths, roster, late = {}, set(), set(), {}
+    for n, line in enumerate(lines, 1):
+        stamp, _, payload = line.partition("  ")
+        kind = payload.split(",", 1)[0]
+        if kind == "COMBAT_LOG_VERSION":
+            fields = payload.strip().split(",")
+            if len(fields) < 6 or fields[1:5] != ["22", "ADVANCED_LOG_ENABLED", "1", "BUILD_VERSION"]:
+                raise ValueError(f"line {n}: expected advanced combat log v22")
+            if selected and version != fields[5]:
+                raise ValueError("build changed inside key")
+            version = fields[5]
+            continue
+        if kind == "CHALLENGE_MODE_START":
+            if selected:
+                raise ValueError("missing key end before next start")
+            starts += 1
+            if key is None and starts > 1:
+                raise ValueError("multiple starts: select a 1-based --key")
+            selected = key is None or starts == key
+        if not selected or kind not in RELEVANT:
+            continue
+        match = CLOCK.fullmatch(stamp)
+        if not match or not version:
+            raise ValueError(f"line {n}: unsupported clock or missing version")
+        clock = datetime.strptime(match[1], "%m/%d/%Y %H:%M:%S.%f")
+        row = next(csv.reader([payload], strict=True))
+        if kind == "CHALLENGE_MODE_START":
+            zero, suffix, zone, level = clock, match[2], int(row[2]), int(row[4])
+            continue
+        t = (clock - zero) // timedelta(milliseconds=1)
+        if match[2] != suffix or t < 0:
+            raise ValueError(f"line {n}: inconsistent clock")
+        if kind == "CHALLENGE_MODE_END":
+            if int(row[1]) != zone or row[2] != "1" or int(row[3]) != level or t <= 0:
+                raise ValueError("selected key failed or end marker differs")
+            duration = t
+            selected, finished = False, True
+            if key is not None:
+                break
+        elif kind == "COMBATANT_INFO":
+            if row[1].startswith("Player-"):
+                roster.add(row[1])
+        elif kind == "UNIT_DIED":
+            deaths.add(row[5])
+        elif row[5].startswith(("Creature-", "Vehicle-")) and int(row[3], 16) & 0x7:
+            guid = row[5]
+            if not int(row[7], 16) & 0x40:
+                if guid in hits:
+                    late[guid] = max(t, late.get(guid, t))
+                continue
+            if guid in deaths:
+                raise ValueError(f"line {n}: damage after death requires manual review")
+            first, last = hits.get(guid, (t, t))
+            hits[guid] = min(first, t), max(last, t)
+    if include_late:
+        for guid, t in late.items():
+            hits[guid] = hits[guid][0], max(hits[guid][1], t)
+    if not finished or not hits or max(b for a, b in hits.values()) > duration:
+        raise ValueError("need a complete successful key with in-bounds damage")
+    return hits, duration, {"start": zero.isoformat(timespec="milliseconds"), "suffix": suffix,
+                            "build": version, "zone": zone, "level": level,
+                            "players": len(roster), "with_death": len(deaths & hits.keys()),
+                            "include_late": include_late, "last_nonhostile_ms": late}
+
+
+def read_trace(lines, duration):
+    windows, active = {}, {}
+    longest = reports = 0
+    for line in lines:
+        if line.startswith("DPS Ranking:"):
+            reports += 1
+        stamp = STAMP.match(line)
+        if stamp:
+            longest = max(longest, ms(stamp[1]))
+        match = EVENT.match(line)
+        if not match:
+            continue
+        t, verb, actor = ms(match[1]), match[2], match[3]
+        if verb == "summons":
+            if actor in active or actor in windows:
+                raise ValueError("repeated actor name or multiple iterations")
+            active[actor] = t
+        elif actor in active:
+            start = active.pop(actor)
+            if t <= start:
+                raise ValueError("nonpositive simulated window")
+            windows[actor] = start, t
+        elif actor not in windows or t not in (windows[actor][1], duration):
+            raise ValueError("unmatched or ambiguous dismissal")
+    if longest != duration or reports != 1 or active or not windows:
+        raise ValueError(f"need one complete English CLI trace with adds, end {duration} ms (saw {longest})")
+    return windows
+
+
+def mapping(path):
+    if path.suffix.lower() == ".json":
+        _, targets, _ = validate(json.loads(path.read_text(encoding="utf-8-sig")))
+        return ({t["guid"]: t["simc_name"] + "1" for t in targets},
+                {t["guid"]: t["pull"] for t in targets})
+    names = {}
+    pending = None
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("# GUID "):
+            if pending:
+                raise ValueError("orphan GUID comment")
+            pending = line[7:].split(";")[0].strip()
+        elif re.match(r"raid_events\+?=/adds,", line):
+            parts = line.split(",")[1:]
+            fields = dict(x.split("=", 1) for x in parts)
+            if len(fields) != len(parts):
+                raise ValueError("duplicate event option")
+            if not pending or pending in names or fields.get("count") != "1" or not fields.get("name"):
+                raise ValueError("need one unique GUID and named count=1 per event")
+            names[pending] = fields["name"] + "1"
+            pending = None
+        elif pending:
+            raise ValueError("expected adds event after GUID")
+    if pending or not names or len(set(names.values())) != len(names):
+        raise ValueError("empty or ambiguous mapping")
+    return names, None
+
+
+def compare(observed, simulated, duration):
+    changes = defaultdict(lambda: [0, 0])
+    cuts = {0, duration}
+    for side, windows in enumerate((observed, simulated)):
+        for start, end in windows.values():
+            if not 0 <= start <= end <= duration:
+                raise ValueError("window outside key")
+            if start == end:
+                continue
+            changes[start][side] += 1
+            changes[end][side] -= 1
+            cuts.update((start, end))
+    counts = [0, 0]
+    totals = [0, 0]
+    empty = [0, 0]
+    errors = different = 0
+    segments = []
+    cuts = sorted(cuts)
+    for start, end in zip(cuts, cuts[1:]):
+        dt = end - start
+        for side in range(2):
+            counts[side] += changes[start][side]
+            totals[side] += dt * counts[side]
+            if not counts[side]:
+                empty[side] += dt
+        if counts[0] != counts[1]:
+            different += dt
+            errors += dt * abs(counts[0] - counts[1])
+        segments.append([start, end, *counts])
+    return {"target_seconds": [x / 1000 for x in totals],
+            "delta_target_seconds": (totals[1] - totals[0]) / 1000,
+            "equal_count_pct": 100 * (duration - different) / duration,
+            "zero_target_seconds": [x / 1000 for x in empty],
+            "different_seconds": different / 1000, "absolute_target_seconds": errors / 1000,
+            "segments_ms": segments}
+
+
+def summarize_groups(groups, hits, sim):
+    for group in groups:
+        members = group.pop("members")
+        subset = [sim[g] for g in members if g in sim]
+        group["target_seconds"] = [sum(b - a for a, b in windows) / 1000
+                                   for windows in ([hits[g] for g in members], subset)]
+        group.update(observed=len(members), matched=len(subset), duration_delta_ms=None)
+        if subset:
+            a = min(x for x, y in subset)
+            b = max(y for x, y in subset)
+            group.update(sim_start_ms=a, sim_end_ms=b,
+                         duration_delta_ms=(b - a) - (group["end_ms"] - group["start_ms"]))
+    return groups
+
+
+def reconcile(hits, trace, duration, names, pulls=None):
+    if set(names.values()) != set(trace):
+        raise ValueError("actor map differs from trace: check names, count and scenario")
+    sim = {g: trace[a] for g, a in names.items()}
+    common = hits.keys() & sim.keys()
+    if not common:
+        raise ValueError("no common GUIDs: check key selection")
+    result = {"observed": len(hits), "simulated": len(sim), "matched": len(common),
+              "point_only": sorted(g for g, (a, b) in hits.items() if a == b),
+              "log_only": {g: hits[g] for g in sorted(hits.keys() - common)},
+              "sim_only": {g: sim[g] for g in sorted(sim.keys() - common)},
+              "all": compare(hits, sim, duration),
+              "common": compare({g: hits[g] for g in common}, {g: sim[g] for g in common}, duration)}
+    result["by_guid_ms"] = {
+        g: [*hits[g], *sim[g], sim[g][0] - hits[g][0], sim[g][1] - hits[g][1]]
+        for g in sorted(common, key=lambda g: (hits[g], g))}
+    # Connected windows in the observation, independent of simulated timing.
+    groups = []
+    for guid in sorted(hits, key=lambda g: (hits[g], g)):
+        start, end = hits[guid]
+        if start == end:
+            continue
+        if not groups or start > groups[-1]["end_ms"]:
+            groups.append({"start_ms": start, "end_ms": end, "members": []})
+        group = groups[-1]
+        group["end_ms"] = max(group["end_ms"], end)
+        group["members"].append(guid)
+    result["pull_proxies"] = summarize_groups(groups, hits, sim)
+    if pulls:
+        labeled = defaultdict(list)
+        for guid in common:
+            labeled[pulls[guid]].append(guid)
+        result["ledger_pulls"] = summarize_groups([
+            {"pull": pull, "members": members,
+             "start_ms": min(hits[g][0] for g in members),
+             "end_ms": max(hits[g][1] for g in members)}
+            for pull, members in sorted(labeled.items())], hits, sim)
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("combat_log", type=Path)
+    parser.add_argument("trace", type=Path)
+    parser.add_argument("mapping", type=Path, help="generator ledger or GUID-commented .simc")
+    parser.add_argument("--key", type=int, help="1-based start index, including failed attempts")
+    parser.add_argument("--include-late", action="store_true",
+                        help="also extend known targets to subsequent non-hostile damage records")
+    args = parser.parse_args()
+    try:
+        with args.combat_log.open(encoding="utf-8-sig") as stream:
+            hits, duration, meta = read_key(stream, args.key, args.include_late)
+        with args.trace.open(encoding="utf-8-sig") as stream:
+            trace = read_trace(stream, duration)
+        names, pulls = mapping(args.mapping)
+        report = reconcile(hits, trace, duration, names, pulls)
+        print(json.dumps({"schema_version": 1, "key": meta, "duration_ms": duration,
+                          "order": ["log", "sim"], **report}, indent=2))
+    except (OSError, ValueError, IndexError, csv.Error, TypeError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

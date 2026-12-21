@@ -69,7 +69,8 @@ def check(root):
     errors.extend(check_skill(skill / "SKILL.md"))
     required = ["SKILL.md", "references/tools-and-examples.md",
                 "references/combat-log-reconstruction.md", "assets/example-comparison.json",
-                "scripts/compare_results.py", "scripts/extract_action.py", "scripts/build_route.py"]
+                "scripts/compare_results.py", "scripts/extract_action.py", "scripts/build_route.py",
+                "scripts/audit_route.py", "references/route-audit.md"]
     for relative in required:
         if not (skill / relative).is_file():
             errors.append(f"missing skill resource: {relative}")

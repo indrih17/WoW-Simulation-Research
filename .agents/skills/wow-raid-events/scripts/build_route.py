@@ -14,10 +14,17 @@ def fmt(value):
     return f"{value:.12g}"
 
 
+def seconds(value, field):
+    if isinstance(value, dict):
+        raise ValueError(f"{field}: expected a single timestamp or duration")
+    return number(value, field)
+
+
 def validate(document):
-    if not isinstance(document, dict) or document.get("schema_version") != 1:
+    version = document.get("schema_version") if isinstance(document, dict) else None
+    if type(version) is not int or version != 1:
         raise ValueError("expected timeline schema_version=1")
-    duration = number(document.get("duration"), "duration")
+    duration = seconds(document.get("duration"), "duration")
     if duration <= 0:
         raise ValueError("duration must be positive")
     targets = document.get("targets")
@@ -31,6 +38,8 @@ def validate(document):
         guid = target.get("guid")
         if not isinstance(guid, str) or not guid.strip():
             raise ValueError("each target needs spawn GUID")
+        if guid != guid.strip():
+            raise ValueError("unexpected whitespace around spawn GUID")
         if guid in seen_guid:
             raise ValueError(f"duplicate GUID {guid}: resolve chain pulls/windows before generation")
         seen_guid.add(guid)
@@ -44,7 +53,7 @@ def validate(document):
         if final_name in seen_names:
             raise ValueError(f"name collision {final_name}; use unique spawn names")
         seen_names.add(final_name)
-        start, end = number(target.get("start"), "start"), number(target.get("end"), "end")
+        start, end = seconds(target.get("start"), "start"), seconds(target.get("end"), "end")
         if end <= start or end > duration:
             raise ValueError(f"{guid}: require 0 <= start < end <= duration")
         if target.get("kind") not in ("trash", "boss"):
@@ -65,10 +74,21 @@ def validate(document):
     bl = document.get("bloodlust", [])
     if not isinstance(bl, list):
         raise ValueError("bloodlust must be a list of timestamps")
-    bl = [number(t, "bloodlust timestamp") for t in bl]
+    bl = [seconds(t, "bloodlust timestamp") for t in bl]
     if bl != sorted(set(bl)) or any(t >= duration for t in bl):
         raise ValueError("bloodlust timestamps must be unique, increasing and before route end")
     return duration, clean, bl
+
+
+def coverage(targets):
+    """Union of nominal target windows across all pull labels."""
+    windows = []
+    for start, end in sorted((t["start"], t["end"]) for t in targets):
+        if windows and start <= windows[-1][1]:
+            windows[-1] = (windows[-1][0], max(windows[-1][1], end))
+        else:
+            windows.append((start, end))
+    return windows
 
 
 def generate(document, exact=False):
@@ -79,14 +99,24 @@ def generate(document, exact=False):
         "# Generated teaching encounter overlay; a player profile is required.",
         "# SimC parsing and runtime validation must be performed separately.",
         "# Mode: " + ("fixed lifetime bounds" if exact else "route approximation; duration_stddev=1"),
-        "fight_style=Patchwerk", "fixed_time=1", f"max_time={fmt(duration)}",
+        "# Check the full profile for fight styles that clear custom events.",
+        "fixed_time=1", f"max_time={fmt(duration)}",
         "vary_combat_length=0", "strict_parsing=1",
-        "active_enemies=1", "ignore_invulnerable_targets=1", "override.bloodlust=0",
+        "desired_targets=1", "ignore_invulnerable_targets=1", "override.bloodlust=0",
         "# Baseline anchor unavailable throughout the route; one timestamp start.",
         f"raid_events=/invulnerable,timestamps=0,cooldown={fmt(cooldown)},"
         f"duration={fmt(dummy_duration)},duration_min={fmt(dummy_duration)},"
         f"duration_max={fmt(dummy_duration)},retarget=1",
     ]
+    lines.append("# Nominal target coverage in seconds, independent of combat state.")
+    previous = 0
+    for start, end in coverage(targets):
+        if start > previous:
+            lines.append(f"# No modeled targets [{fmt(previous)}, {fmt(start)})")
+        lines.append(f"# Targets present [{fmt(start)}, {fmt(end)})")
+        previous = end
+    if previous < duration:
+        lines.append(f"# No modeled targets [{fmt(previous)}, {fmt(duration)})")
     last_pull = None
     for target in sorted(targets, key=lambda t: (t["pull"], t["start"], t["simc_name"])):
         if target["pull"] != last_pull:

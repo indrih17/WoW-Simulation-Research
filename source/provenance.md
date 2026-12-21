@@ -45,3 +45,15 @@ simc.exe druid=RouteSmoke spec=guardian level=90 actions.precombat=bear_form act
 For the negative control, add `fight_style=Patchwerk` before the other arguments and change the JSON output filename. Inspect `sim.raid_events` and the summon lines in both runs. This is a runtime-checked synthetic fixture for that revision.
 
 The benchmark guidance comes from a 12.1.7 Guardian comparison that ran individual fixes and a combined build, then re-ran the raid comparison with the exact talents from a logged pull. A manually added talent had activated a mechanic that the logged build did not use. A separate control kept the ally roster identical across arms when testing a mechanic that depended on an allied DoT. The guidance records those controls without publishing the private route input or treating its DPS figures as general results.
+
+## Generated route smoke test, 2026-12-21
+
+The December 11 warning had left the generator unchanged. We tested the [bundled synthetic ledger](../.agents/skills/wow-raid-events/assets/example-timeline.json) on local SimC 1210-01, revision `c8555c18eb55ec0e7f8795a8124ef17581774f4e`, Live 12.1.7.71319, CLI SHA-256 `57377a3ec7ad789d18c0644a47ab1710be2f314f107b981f5361b08465577c7d`. Generate both files with the [example commands](../.agents/skills/wow-raid-events/references/tools-and-examples.md) and repeat with each filename and separate outputs.
+
+```text
+simc.exe druid=RouteSmoke spec=guardian level=90 actions.precombat=bear_form actions=thrash route-exact.simc iterations=1 threads=1 seed=71319 log=1 json2=route.json > route.log
+```
+
+In the exact overlay, replacing `desired_targets=1` with `active_enemies=1` failed setup (unknown option, exit 70). With `desired_targets=1`, adding `fight_style=Patchwerk` exited 0 but left only tank_heal in JSON2. The corrected overlay exited 0 in both modes with five named adds events and five summons. Exact intervals in seconds were [5,35), [5,37), [14,22), [50,170) and [80,105). Bloodlust ran from 60 to 100. In approximate mode TrashB ended at 38.219 instead of 37. These checks cover one seed and a synthetic actor. They establish neither player combat transitions nor live dungeon behavior.
+
+The coverage comments summarize the union of input lifetimes. They leave individual events intact and expose intervals to review before modeling a combat transition. Timeline validation now rejects sample objects as scalar times, ambiguous GUID whitespace and non-integer schema versions.

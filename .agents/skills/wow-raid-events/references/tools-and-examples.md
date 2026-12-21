@@ -43,6 +43,8 @@ python .agents/skills/wow-raid-events/scripts/check_repository.py
 python -m unittest discover -s .agents/skills/wow-raid-events/scripts/tests -v
 ```
 
-Checks cover simple name/description frontmatter, portable file links, required resources, synthetic fixtures and the archived original Git blob. Tests cover arithmetic, scopes, invalid values, ambiguous extraction, target identities, windows and scheduling. They are not SimC regression tests. In a standalone copied skill, source preservation is checked only when the repository archive is present.
+Checks cover simple name/description frontmatter, portable file links, required resources, synthetic fixtures and the archived original Git blob. Tests cover arithmetic, scopes, invalid values, ambiguous extraction, target identities, windows and scheduling. The default checks run offline. In a standalone copied skill, source preservation is checked only when the repository archive is present.
 
-The JSON fixtures are teaching examples. The investigation template records a future real study. No bundled generated overlay has been validated in the SimC engine.
+The [example timeline](../assets/example-timeline.json) is synthetic. Both generated modes ran on SimC `c8555c18eb` (Live 12.1.7.71319). Use `desired_targets=1` for the anchor and omit explicit fight styles throughout the input on this build. The generator prints [nominal coverage and gaps](event-modeling.md) as comments.
+
+For an optional engine check, set `SIMC_EXE` to the absolute path of a compatible SimC CLI and run the unittest command above. The test checks JSON2 event names, summons, dismissals and Bloodlust in the English trace. It expects fixed ends only in exact mode. Inspect trace format changes before diagnosing a timing failure. Without this variable the engine test is skipped.

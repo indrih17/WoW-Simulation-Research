@@ -1,5 +1,7 @@
 import copy
 import json
+import os
+import subprocess
 from pathlib import Path
 import sys
 import shutil
@@ -7,7 +9,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from build_route import generate, validate
+from build_route import coverage, generate, validate
 from compare_results import compare, number
 from extract_action import extract
 from check_repository import check, check_skill
@@ -88,6 +90,69 @@ class ComparisonTests(unittest.TestCase):
 class RouteTests(unittest.TestCase):
     def setUp(self):
         self.document = json.loads((ASSETS / "example-timeline.json").read_text(encoding="utf-8"))
+
+    def test_custom_event_configuration(self):
+        for exact in (True, False):
+            options = generate(self.document, exact).splitlines()
+            self.assertIn("desired_targets=1", options)
+            self.assertFalse(any(line.startswith(("active_enemies=", "fight_style="))
+                                 for line in options))
+
+    def test_coverage_across_pull_labels(self):
+        targets = self.document["targets"]
+        self.assertEqual(coverage(targets), [(5, 37), (50, 170)])
+        self.assertIn("# No modeled targets [37, 50)", generate(self.document))
+        for start in (36, 37):
+            targets[3]["start"] = start
+            self.assertEqual(coverage(reversed(targets)), [(5, 170)])
+            self.assertEqual(generate(self.document).count("raid_events+=/adds"), 5)
+
+    def test_ambiguous_ledger_fields(self):
+        for key, value in (("schema_version", True), ("duration", {"mean": 300}),
+                           ("bloodlust", [{"mean": 60}])):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                generate({**self.document, key: value})
+        self.document["targets"][1]["guid"] = "EXAMPLE-SPAWN-1 "
+        with self.assertRaises(ValueError):
+            generate(self.document)
+
+    @unittest.skipUnless(os.environ.get("SIMC_EXE"), "set SIMC_EXE to run the engine check")
+    def test_simc_route(self):
+        exe = Path(os.environ["SIMC_EXE"]).resolve()
+        expected = validate(self.document)[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            for exact in (True, False):
+                with self.subTest(exact=exact):
+                    route = Path(tmp) / "route.simc"
+                    report = route.with_suffix(".json")
+                    report.unlink(missing_ok=True)
+                    route.write_text(generate(self.document, exact), encoding="utf-8")
+                    run = subprocess.run(
+                        [str(exe), "druid=RouteSmoke", "spec=guardian", "level=90",
+                         "actions.precombat=bear_form", "actions=thrash", route.name,
+                         "iterations=1", "threads=1", "seed=71319", "log=1", "json2=route.json"],
+                        cwd=tmp, capture_output=True, text=True, encoding="utf-8",
+                        errors="replace", timeout=60)
+                    self.assertEqual(run.returncode, 0, run.stderr + run.stdout[:500])
+                    events = json.loads(report.read_text(encoding="utf-8"))["sim"]["raid_events"]
+                    self.assertCountEqual([e["name"] for e in events if e["type"] == "adds"],
+                                          [t["simc_name"] for t in expected])
+                    self.assertIn("invulnerable", [e["type"] for e in events])
+                    lines = run.stdout.splitlines()
+                    for target in expected:
+                        name = target["simc_name"]
+                        for verb, key in (("summons", "start"), ("dismisses", "end")):
+                            times = [float(line.split()[0]) for line in lines
+                                     if f" {verb} {name}" in line]
+                            self.assertTrue(times, (verb, name))
+                            if verb == "summons":
+                                self.assertEqual(times, [target[key]])
+                            elif exact:
+                                self.assertEqual(times[0], target[key])
+                    for verb, time in (("gains", 60), ("loses", 100)):
+                        self.assertEqual([float(line.split()[0]) for line in lines
+                                          if f"Player 'RouteSmoke' {verb} Buff 'bloodlust'" in line],
+                                         [time])
 
     def test_exact_windows_and_boss_classification(self):
         text = generate(self.document, exact=True)

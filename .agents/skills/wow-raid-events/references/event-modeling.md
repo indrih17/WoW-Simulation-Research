@@ -21,6 +21,14 @@ For fixed lifetimes use checked `duration_min=duration_max=duration` bounds. The
 
 The historical `cooldown=5160` convention is not a guarantee for an arbitrary route. The generator uses finite starts and a route-length-aware cooldown. Its baseline anchor is encounter infrastructure, not an observed mob; verify that it contributes no fictitious damage. Do not remove infrastructure options from a generated overlay without checking the resulting timeline.
 
+## Gaps and combat transitions
+
+For a ledger or an existing fixed schedule, sort target intervals by start across all pulls. Extend the current window to the furthest end while the next start falls within it or touches its end. Keep every spawn separate in the events. Exclude the anchor. For jittered durations, compare the nominal windows with each realized trace.
+
+In the [synthetic ledger](../assets/example-timeline.json), the last trash dies at 37 s and the boss begins at 50 s. The resulting 13 s gap is worth checking against the log. The phase add at 80 s appears while the boss remains present. Neither a pull label nor a gap proves combat exit. Check phase immunity, player access and combat-state evidence before modeling re-entry. If the task starts from a scenario alone, label the gaps as model-derived.
+
+When approximating an entry effect, isolate it in a separate variant. Check the initial application, eligibility, subsequent gains and consumption against an unchanged control. Applying a buff alone cannot establish that the engine reset combat state.
+
 ## Bloodlust
 
 Use actual player buff times. `override.bloodlust=0` disables automatic application; the generator supplies `/buff,buff_name=bloodlust` with explicit timestamps and 40-second fixed bounds. If the observed buff was shorter, verify how to represent it in the relevant build. Absolute timings in a fixed route and timings tied to health-driven pull progression answer different questions.

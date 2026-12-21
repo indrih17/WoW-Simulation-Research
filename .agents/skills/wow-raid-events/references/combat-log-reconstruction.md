@@ -12,6 +12,8 @@ The first hit is not necessarily spawn and the last hit is not necessarily death
 
 ## Pulls and phases
 
+Before excluding a spawn for low HP damage, check [shield evidence](route-audit.md). A single killing blow can follow sustained absorbed attacks. Compare the player's area hits with nearby boss impacts before modeling shared access.
+
 Group pulls by spawn identities and engagement evidence. A surviving target can overlap a later pull; represent its GUID once. Check late joins, patrols, pre-pull damage, resets, carried survivors and duplicated exports. MDT helps identify planned initial mobs but does not establish simultaneous engagement. Spawned targets can be absent from MDT: include them only when supported by observation and relevant player access.
 
 Keep boss lifetime separate from phase and add windows. A phase triggered by HP in game can still be represented by its observed time in a fixed timeline. Do not infer the start of one phase from the death of an unrelated add.

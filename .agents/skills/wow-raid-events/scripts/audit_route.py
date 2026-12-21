@@ -9,10 +9,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from build_route import validate
+from absorbs import AURAS, Shields
 
 DAMAGE = {"SWING_DAMAGE", "SWING_DAMAGE_LANDED", "SPELL_DAMAGE",
           "SPELL_PERIODIC_DAMAGE", "RANGE_DAMAGE"}
-RELEVANT = DAMAGE | {"CHALLENGE_MODE_START", "CHALLENGE_MODE_END", "UNIT_DIED", "COMBATANT_INFO"}
+RELEVANT = DAMAGE | AURAS | {"CHALLENGE_MODE_START", "CHALLENGE_MODE_END", "UNIT_DIED",
+                             "COMBATANT_INFO", "SPELL_ABSORBED"}
 CLOCK = re.compile(r"(\d+/\d+/\d{4} \d\d:\d\d:\d\d\.\d{3})(\d?)")
 EVENT = re.compile(r"(\d+\.\d{3}) Enemy '.*?' (summons|dismisses) (\S+)")
 STAMP = re.compile(r"(\d+\.\d{3}) ")
@@ -22,12 +24,13 @@ def ms(value):
     return int(value.replace(".", ""))
 
 
-def read_key(lines, key=None, include_late=False):
+def read_key(lines, key=None, include_late=False, damage_only=False):
     """Use millisecond wall time. Never combine attempts or mirrored files."""
     starts = 0
     selected = finished = False
     version = None
     hits, deaths, roster, late = {}, set(), set(), {}
+    shields, damage_guids = Shields(), set()
     for n, line in enumerate(lines, 1):
         stamp, _, payload = line.partition("  ")
         kind = payload.split(",", 1)[0]
@@ -47,6 +50,8 @@ def read_key(lines, key=None, include_late=False):
                 raise ValueError("multiple starts: select a 1-based --key")
             selected = key is None or starts == key
         if not selected or kind not in RELEVANT:
+            continue
+        if damage_only and (kind in AURAS or kind == "SPELL_ABSORBED"):
             continue
         match = CLOCK.fullmatch(stamp)
         if not match or not version:
@@ -71,9 +76,21 @@ def read_key(lines, key=None, include_late=False):
                 roster.add(row[1])
         elif kind == "UNIT_DIED":
             deaths.add(row[5])
-        elif row[5].startswith(("Creature-", "Vehicle-")) and int(row[3], 16) & 0x7:
+        elif row[5].startswith(("Creature-", "Vehicle-")):
             guid = row[5]
-            if not int(row[7], 16) & 0x40:
+            if kind in AURAS:
+                shields.aura(row, t)
+                continue
+            group = bool(int(row[3], 16) & 0x7)
+            hostile = bool(int(row[7], 16) & 0x40)
+            eligible = group and (hostile or (include_late and guid in hits))
+            if kind == "SPELL_ABSORBED":
+                shields.absorb(row, t, eligible)
+            elif eligible:
+                damage_guids.add(guid)
+            if not group:
+                continue
+            if not hostile:
                 if guid in hits:
                     late[guid] = max(t, late.get(guid, t))
                 continue
@@ -87,6 +104,7 @@ def read_key(lines, key=None, include_late=False):
     if not finished or not hits or max(b for a, b in hits.values()) > duration:
         raise ValueError("need a complete successful key with in-bounds damage")
     return hits, duration, {"start": zero.isoformat(timespec="milliseconds"), "suffix": suffix,
+                            "absorbs": None if damage_only else shields.report(damage_guids),
                             "build": version, "zone": zone, "level": level,
                             "players": len(roster), "with_death": len(deaths & hits.keys()),
                             "include_late": include_late, "last_nonhostile_ms": late}
@@ -250,12 +268,14 @@ def main():
     parser.add_argument("trace", type=Path)
     parser.add_argument("mapping", type=Path, help="generator ledger or GUID-commented .simc")
     parser.add_argument("--key", type=int, help="1-based start index, including failed attempts")
+    parser.add_argument("--damage-only", action="store_true",
+                        help="legacy control excluding SPELL_ABSORBED from observed windows")
     parser.add_argument("--include-late", action="store_true",
                         help="also extend known targets to subsequent non-hostile damage records")
     args = parser.parse_args()
     try:
         with args.combat_log.open(encoding="utf-8-sig") as stream:
-            hits, duration, meta = read_key(stream, args.key, args.include_late)
+            hits, duration, meta = read_key(stream, args.key, args.include_late, args.damage_only)
         with args.trace.open(encoding="utf-8-sig") as stream:
             trace = read_trace(stream, duration)
         names, pulls = mapping(args.mapping)

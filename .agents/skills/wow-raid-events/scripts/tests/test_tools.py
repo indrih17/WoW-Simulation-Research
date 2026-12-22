@@ -41,6 +41,16 @@ class SkillTests(unittest.TestCase):
                             ignore=shutil.ignore_patterns(".warcraft-runtime", "__pycache__"))
             self.assertIn("original-methodology.md missing", check(root))
 
+    def test_sibling_skill_when_present(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dev = root / ".agents/skills/simc-dev"
+            dev.mkdir(parents=True)
+            (dev / "SKILL.md").write_text("---\nname: wrong\ndescription: Test\n---\n", encoding="utf-8")
+            errors = check(root)
+            self.assertIn("simc-dev: skill folder and name differ", errors)
+            self.assertIn("simc-dev: missing skill resource: scripts/preflight.py", errors)
+
 
 class ComparisonTests(unittest.TestCase):
     def setUp(self):

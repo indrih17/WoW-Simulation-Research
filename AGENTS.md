@@ -1,9 +1,9 @@
-# Working on WoW Raid Events
+# Working on WoW Simulation Research
 
-This repository contains an English methodology and Codex skill for World of Warcraft encounter modeling with SimulationCraft. Its focus is observed Mythic+ target timelines and conclusions supported by data, code and reproducible controls.
+This repository contains two independent English skills for World of Warcraft simulation research. Use `wow-raid-events` for logs, encounter models and report analysis. Use `simc-dev` for SimulationCraft engine work, regressions and PR review.
 
 - Preserve source/original-methodology.md byte-for-byte. Put corrections in references and explain changes in source/provenance.md.
-- The main skill is .agents/skills/wow-raid-events/SKILL.md. Keep detail in references, examples in assets and deterministic tools in scripts.
+- Each folder under .agents/skills ships independently. Keep detail in references, examples in assets and deterministic tools in scripts. Keep relative links within the same skill.
 - Keep active documentation, templates and generated comments in English. Respond to users in their chosen language.
 - Keep the default workflow reusable. Do not reintroduce removed one-off item/mechanic studies without a user request.
 - Do not replace combat-log evidence with assumptions from MDT or DungeonRoute. Never invent GUIDs, lifetimes, HP, IDs, simulations or unavailable history.

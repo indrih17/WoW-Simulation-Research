@@ -1,9 +1,11 @@
-# WoW Raid Events
+# WoW Simulation Research
 
-A portable Codex skill for World of Warcraft simulation research, built around two main workflows:
+Two portable Codex skills connect combat-log observations to tested SimulationCraft changes.
 
-1. **Build Dungeon Route and Raid Events models from combat logs.** Reconstruct what the group actually fought, preserve the evidence and choose a SimulationCraft encounter model that answers the question.
-2. **Investigate and improve SimulationCraft.** Trace implementation, explain unexpected results, build reproducible experiments and develop changes with controls against an unchanged baseline.
+| Skill | When to use it |
+| --- | --- |
+| [wow-raid-events](.agents/skills/wow-raid-events/SKILL.md) | Reconstruct Mythic+ pulls and analyze Warcraft Logs, MDT, Raidbots, profiles and APLs. |
+| [simc-dev](.agents/skills/simc-dev/SKILL.md) | Implement and review C++ mechanics, items, consumables, class modules, built-in APLs and game data extraction. Compare Live and PTR results. |
 
 ## Build encounter models from logs
 
@@ -17,13 +19,9 @@ Read: [combat-log reconstruction](.agents/skills/wow-raid-events/references/comb
 
 ## Investigate and improve SimulationCraft
 
-Inspect the relevant source, APL, game data and report semantics. Trace an action from registration and callback through target selection, scheduling, impact and statistics. Distinguish an implementation issue from a profile mistake, an encounter approximation or a misleading metric.
+Start with a reproducible discrepancy, the exact checkout and the data used by the executable. Trace the effect through [engine mechanics](.agents/skills/simc-dev/references/engine.md), find a current precedent in the module, and test [interactions](.agents/skills/simc-dev/references/interactions.md) with a positive and a negative control. Use [testing guidance](.agents/skills/simc-dev/references/testing.md) and the [review checklist](.agents/skills/simc-dev/references/review.md) before proposing a patch.
 
-Construct a minimal reproduction, compare controlled variants and check the quantities relevant to the question rather than relying on headline DPS. When a change is needed, develop it in a separate branch or checkout, keep diagnostic instrumentation distinct from the proposed fix, and verify the result against baseline and relevant regression controls. Preserve source SHA, binary build, inputs, commands and reports so another researcher can assess the result.
-
-This is an agent workflow for research and development, not an automatic patch generator or a guarantee that every modeled behavior matches the game. Changes need evidence appropriate to their scope.
-
-Read: [source research](.agents/skills/wow-raid-events/references/sources-and-code.md), [action investigation](.agents/skills/wow-raid-events/references/proc-debugging.md), [target selection](.agents/skills/wow-raid-events/references/target-selection.md), [minimal reproductions](.agents/skills/wow-raid-events/references/minimal-repros.md), [evidence rules](.agents/skills/wow-raid-events/references/evidence-rules.md).
+Class notes cover [Death Knight through Monk](.agents/skills/simc-dev/references/classes-a.md) and [Paladin through Warrior](.agents/skills/simc-dev/references/classes-b.md). [Selected gastank commits](.agents/skills/simc-dev/references/gastank.md) provide historical examples. Verify each precedent against the target revision.
 
 ## Supporting capabilities
 
@@ -31,23 +29,27 @@ Read: [source research](.agents/skills/wow-raid-events/references/sources-and-co
 - **Simulation and build analysis:** inspect APLs and talents, compare profiles and consume shared Raidbots reports. See [SimC/Raidbots](.agents/skills/wow-raid-events/references/warcraft-simulation.md) and [APL/reporting](.agents/skills/wow-raid-events/references/apl-and-reporting.md).
 - **Reproducible tooling:** generate overlays, extract action statistics, compare aligned metrics and validate the package. See [scripts and examples](.agents/skills/wow-raid-events/references/tools-and-examples.md).
 
-These tools retrieve external data on demand; this repository is not a local WoW database. [SKILL.md](.agents/skills/wow-raid-events/SKILL.md) routes the workflow; supporting references, scripts and assets live in the same folder.
+The research tools retrieve external data on demand. The development helpers inspect a local SimC checkout, report or binary supplied by the user.
 
 ## Install and use
 
-Open this repository in Codex and invoke `$wow-raid-events`. For another project, copy the **entire** `.agents/skills/wow-raid-events` folder into that project's `.agents/skills` directory. References, scripts and assets are required; copying only SKILL.md loses the supporting resources. The previous `$raid-events` name is replaced by `$wow-raid-events`.
+Open this repository in Codex and invoke the relevant skill. For another project, copy one or both complete folders from `.agents/skills/` to that project's `.agents/skills/`. Each skill works independently. Include its references, scripts and any assets.
 
 Example requests:
 
 > Use $wow-raid-events to reconstruct this Mythic+ run from its combat log. Build a pull table, choose Dungeon Route or Raid Events for the question, and document missing inputs, uncertain windows and validation status.
 
-> Use $wow-raid-events to investigate this unexpected SimulationCraft result. Trace the relevant implementation, create a minimal reproduction, and develop and validate a fix if the evidence supports one.
+> Use $simc-dev to review this item PR against its base. Check every registration and show a reproducible failure before suggesting a fix. Keep the review read-only.
+
+> Use $wow-raid-events to reconcile these casts and buff applications, then use $simc-dev to reproduce the discrepancy and test a local correction.
 
 Documentation and generated comments are English. The assistant can respond in the user's language.
 
 ## Tools
 
-Offline tools need Python 3.10+ and the standard library:
+The development helpers use Python 3.9+ and the standard library. The preflight also requires Git. See [simc-dev](.agents/skills/simc-dev/SKILL.md) for arguments. The item regression runner requires a trusted local CLI with historical PTR build 71569.
+
+The encounter tools use Python 3.10+ and the standard library.
 
 ```text
 python .agents/skills/wow-raid-events/scripts/build_route.py .agents/skills/wow-raid-events/assets/example-timeline.json --exact --output route.simc

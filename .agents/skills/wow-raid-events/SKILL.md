@@ -13,7 +13,7 @@ Turn observed World of Warcraft encounters into documented SimulationCraft model
 - Reconstruct a route: [combat logs](references/combat-log-reconstruction.md), [event modeling](references/event-modeling.md), [model limitations](references/model-limitations.md).
 - Research game data: [Warcraft CLI setup](references/warcraft-cli.md), [Wowhead, Wiki and guides](references/warcraft-content.md), [WCL and Lorrgs](references/warcraft-logs.md).
 - Inspect or compare simulations: [SimC and Raidbots](references/warcraft-simulation.md), [APL and reporting](references/apl-and-reporting.md).
-- Investigate an action when requested: [proc debugging](references/proc-debugging.md), [target selection](references/target-selection.md).
+- For an unexplained action, reconcile [observed outcomes](references/proc-debugging.md) and [target selection](references/target-selection.md). Use `simc-dev` when available for engine implementation, DBC extraction, built-in APL changes, regression tests and PR review.
 - Verify a conclusion: [evidence rules](references/evidence-rules.md), [minimal reproductions](references/minimal-repros.md), [validation](references/validation.md), [source audit](references/source-audit-2026-10-06.md).
 - Workflows and resources: [methodology](references/methodology.md), [scripts and examples](references/tools-and-examples.md), [knowledge maintenance](references/knowledge-maintenance.md).
 
@@ -24,7 +24,7 @@ Load only the references relevant to the task. Distribute the entire skill folde
 1. Define the question, measured quantity and available artifacts. Record missing information.
 2. For a route, establish key boundaries, roster and a ledger of distinct target spawns. Build a pull table before generating events. Record phases, spawned targets, Bloodlust, downtime and uncertainty; do not duplicate surviving targets across chain pulls.
 3. Choose a model that answers the question. Fixed lifetimes preserve observed windows; they do not predict how extra player damage changes group kill times.
-4. Record the SimC source SHA, binary build, game data, profile and run settings. For an implementation question, follow registration, callback, target selection, impact and statistics rather than treating one source fragment as a complete explanation.
+4. Record the SimC source SHA, binary build, game data, profile and run settings. For a suspected engine defect, supply the observed discrepancy and the smallest input that reproduces it.
 5. Use a minimal control that changes one factor. Check the event timeline separately from statistical series. Verify metric units, owners, result categories and aggregation.
 6. Separate observations, source facts, hypotheses and unknowns. Keep provenance and report the verification status of every profile.
 7. Deliver the result, limits, inputs, commands and sources. Save new verified knowledge only when it adds something useful, following the maintenance rules.

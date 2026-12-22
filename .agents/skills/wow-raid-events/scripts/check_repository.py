@@ -67,6 +67,12 @@ def check(root):
                 errors.append(f"{path.relative_to(root)}: broken link {destination}")
     skill = root / ".agents/skills/wow-raid-events" if (root / ".agents").exists() else root
     errors.extend(check_skill(skill / "SKILL.md"))
+    dev = skill.parent / "simc-dev"
+    if (root / ".agents").exists() and dev.is_dir():
+        errors.extend(f"simc-dev: {msg}" for msg in check_skill(dev / "SKILL.md"))
+        for relative in ("scripts/preflight.py", "scripts/item_regressions.py"):
+            if not (dev / relative).is_file():
+                errors.append(f"simc-dev: missing skill resource: {relative}")
     required = ["SKILL.md", "references/tools-and-examples.md",
                 "references/combat-log-reconstruction.md", "assets/example-comparison.json",
                 "scripts/compare_results.py", "scripts/extract_action.py", "scripts/build_route.py",

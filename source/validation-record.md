@@ -16,6 +16,8 @@ Both skill manifests passed the Codex skill validator. With `SIMC_EXE` set to th
 
 The original methodology retains its Git blob. A path-specific Git attribute preserves those bytes on checkouts with automatic line-ending conversion.
 
+An installed copy also contained an unrelated source snapshot beside the skill folders. Its wiki links caused false failures. Link validation now skips neighboring workspaces without a manifest while retaining both packaged skills and any additional skills with a manifest. All 43 tests passed with the route simulation enabled.
+
 ## English scope revision
 
 The active package was renamed to wow-raid-events, converted to English, and detached from the removed exploratory investigations. All 26 unittest cases passed, including standalone skill-copy validation, broken-link rejection and refusal to omit the repository archive. Repository checks passed with the original Git blob unchanged. Synthetic metric comparison, exact route generation, pip dependency checks and the relocated Warcraft CLI doctor passed. The active documentation scan found no Cyrillic text or removed investigation topics; only the generator retains its required infrastructure options. Validation applies to tooling and package structure, not a real encounter replay.

@@ -2,6 +2,7 @@
 """Check internal links, source preservation and bundled fixtures, not SimC mechanics."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -44,6 +45,19 @@ def check_skill(path):
     return []
 
 
+def documentation(root):
+    """Skip local research workspaces beside installed skills."""
+    for folder, dirs, files in os.walk(root):
+        current = Path(folder)
+        dirs[:] = [d for d in dirs if d not in {".git", ".warcraft-runtime"}]
+        if current == root / ".agents/skills":
+            dirs[:] = [d for d in dirs if d in {"wow-raid-events", "simc-dev"}
+                       or (current / d / "SKILL.md").is_file()]
+        for name in files:
+            if name.lower().endswith(".md"):
+                yield current / name
+
+
 def check(root):
     errors = []
     original = root / "source/original-methodology.md"
@@ -54,9 +68,7 @@ def check(root):
         blob = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
         if blob != ORIGINAL_BLOB:
             errors.append(f"original blob mismatch: {blob}")
-    for path in root.rglob("*.md"):
-        if ".git" in path.parts or ".warcraft-runtime" in path.parts:
-            continue
+    for path in documentation(root):
         text = path.read_text(encoding="utf-8")
         for destination in re.findall(r"\[[^\]]*\]\(([^)]+)\)", text):
             destination = destination.strip().strip("<>")

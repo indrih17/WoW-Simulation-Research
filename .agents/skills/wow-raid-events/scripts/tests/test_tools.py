@@ -51,6 +51,16 @@ class SkillTests(unittest.TestCase):
             self.assertIn("simc-dev: skill folder and name differ", errors)
             self.assertIn("simc-dev: missing skill resource: scripts/preflight.py", errors)
 
+    def test_local_research_workspace_is_not_a_skill(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            sibling = root / ".agents/skills/sandbox"
+            sibling.mkdir(parents=True)
+            (sibling / "README.md").write_text("[Wiki](../../wiki/Example)", encoding="utf-8")
+            self.assertFalse(any("broken link" in error for error in check(root)))
+            (sibling / "SKILL.md").write_text("# Example", encoding="utf-8")
+            self.assertTrue(any("broken link" in error for error in check(root)))
+
 
 class ComparisonTests(unittest.TestCase):
     def setUp(self):

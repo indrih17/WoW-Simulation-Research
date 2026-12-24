@@ -1,6 +1,6 @@
 # Working on WoW Simulation Research
 
-This repository contains two independent English skills for World of Warcraft simulation research. Use `wow-raid-events` for logs, encounter models and report analysis. Use `simc-dev` for SimulationCraft engine work, regressions and PR review.
+This repository contains three independent English skills for World of Warcraft simulation research. Use `wow-raid-events` for logs, encounter models and report analysis. Use `simc-dev` for SimulationCraft engine work, regressions and PR review. Use `simc-apl-tuning` for standalone rotation research, optimization and refactoring.
 
 - Preserve source/original-methodology.md byte-for-byte. Put corrections in references and explain changes in source/provenance.md.
 - Each folder under .agents/skills ships independently. Keep detail in references, examples in assets and deterministic tools in scripts. Keep relative links within the same skill.

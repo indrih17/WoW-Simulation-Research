@@ -1,11 +1,16 @@
 # WoW Simulation Research
 
-Two portable Codex skills connect combat-log observations to tested SimulationCraft changes.
+Three portable Codex skills connect combat-log observations to tested SimulationCraft changes.
 
 | Skill | When to use it |
 | --- | --- |
 | [wow-raid-events](.agents/skills/wow-raid-events/SKILL.md) | Reconstruct Mythic+ pulls and analyze Warcraft Logs, MDT, Raidbots, profiles and APLs. |
 | [simc-dev](.agents/skills/simc-dev/SKILL.md) | Implement and review C++ mechanics, items, consumables, class modules, built-in APLs and game data extraction. Compare Live and PTR results. |
+| [simc-apl-tuning](.agents/skills/simc-apl-tuning/SKILL.md) | Investigate action priorities, resource use and tank tradeoffs. Tune or simplify standalone APLs across profiles. |
+
+## Tune a rotation
+
+Start with one contested decision. Keep the baseline reproducible, screen small variants and confirm gains on independent runs. Use [priority analysis](.agents/skills/simc-apl-tuning/references/priority.md), [experiment design](.agents/skills/simc-apl-tuning/references/experiments.md) and [tank tradeoffs](.agents/skills/simc-apl-tuning/references/tanks.md). This skill is documentation only. It can use existing SimC APL Lab projects or standalone SimC inputs.
 
 ## Build encounter models from logs
 
@@ -33,7 +38,7 @@ The research tools retrieve external data on demand. The development helpers ins
 
 ## Install and use
 
-Open this repository in Codex and invoke the relevant skill. For another project, copy one or both complete folders from `.agents/skills/` to that project's `.agents/skills/`. Each skill works independently. Include its references, scripts and any assets.
+Open this repository in Codex and invoke the relevant skill. For another project, copy the desired complete skill folders from `.agents/skills/` to that project's `.agents/skills/`. Each skill works independently. Include its references, scripts and any assets.
 
 Example requests:
 
@@ -42,6 +47,8 @@ Example requests:
 > Use $simc-dev to review this item PR against its base. Check every registration and show a reproducible failure before suggesting a fix. Keep the review read-only.
 
 > Use $wow-raid-events to reconcile these casts and buff applications, then use $simc-dev to reproduce the discrepancy and test a local correction.
+
+> Use $simc-apl-tuning to compare Mangle and Thrash priority on one, two, three and five targets. Check the mixed tier set separately and leave the baseline unchanged.
 
 Documentation and generated comments are English. The assistant can respond in the user's language.
 

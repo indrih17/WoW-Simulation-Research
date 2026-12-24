@@ -84,3 +84,7 @@ Nine shields depleted completely and nine reconciled with positive remainders. F
 The [simc-dev package](../.agents/skills/simc-dev/SKILL.md) owns implementation and PR guidance. The [encounter skill](../.agents/skills/wow-raid-events/SKILL.md) keeps the log, target and report investigation workflows. Its evidence rules, comparison guidance and WCL pagination checks informed the development testing reference. Both packages remain independently usable. The historical methodology is unchanged.
 
 The four CLI probes were exercised against SimulationCraft PR #12089 at `47bf0d03b4` and an uncommitted local candidate on PTR 12.2.0.71569. All four distinguished the two binaries. These simulator checks do not establish live server behavior. The candidate patch, reports and raw logs are outside this repository.
+
+## Standalone APL tuning
+
+The initial simc-apl-tuning guidance derives from the repository owner's rotation research workflow and the existing encounter and engine skills. Guardian examples are proposed comparisons. They establish no seasonal ordering, damage gain or survival threshold. No new simulation results or private profiles are included.

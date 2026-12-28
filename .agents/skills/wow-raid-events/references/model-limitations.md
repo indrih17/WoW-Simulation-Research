@@ -1,5 +1,7 @@
 # Model choice and limitations
 
+The [fixed-route controls](iteration-controls.md) can test later-iteration target lists, compare a zero-damage phase with hard immunity and replay a measured party timeline. Keep these sensitivity studies separate from health-driven group predictions.
+
 | Property | Duration-based adds | Health-driven route |
 |---|---|---|
 | Observed absolute windows | Assigned directly | May change with kills |

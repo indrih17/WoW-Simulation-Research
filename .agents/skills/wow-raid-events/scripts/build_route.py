@@ -121,7 +121,39 @@ def coverage(targets):
     return windows
 
 
-def generate(document, exact=False, observed=False, fragment=False):
+def retarget_apl(apl, targets):
+    """Prepend phase-limited switches to an exported action list, never a full profile."""
+    rows = apl.splitlines()
+    starts = [i for i, line in enumerate(rows) if line.startswith("actions=")]
+    if len(starts) != 1 or any(line.strip() and not line.lstrip().startswith("#")
+            and not re.match(r"^actions(?:\.\w+)?\+?=.", line) for line in rows):
+        raise ValueError("need a standalone save_actions export with one actions= line")
+    i, = starts
+    if any(line.startswith("actions+=") for line in rows[:i]):
+        raise ValueError("default actions before actions= would be discarded")
+    switches = []
+    for row in targets:
+        for a,b in immunity(row):
+            alternatives = []
+            for other in targets:
+                if other == row or other["kind"] != "boss":
+                    continue
+                start = round(other["start"]*1000)
+                for left,right in immunity(other) + [(round(other["end"]*1000), 0)]:
+                    alternatives.append((start, left))
+                    start = right
+            if not any(start <= a and end >= b-1 and end > a for start,end in alternatives):
+                raise ValueError("DoT mode needs another available boss throughout each phase")
+            switches.append(f"retarget,target_if=max:target.is_boss&!debuff.vulnerable.up,"
+                            f"line_cd=2,if=time>={fmt(a/1000)}&time<{fmt(b/1000)}")
+    if not switches:
+        raise ValueError("DoT mode requires approved boss phases")
+    actions = switches + [rows[i].split("=", 1)[1].lstrip("/")]
+    rows[i:i+1] = ["actions=" + actions[0]] + ["actions+=/" + x for x in actions[1:]]
+    return "\n".join(rows)
+
+
+def generate(document, exact=False, observed=False, fragment=False, *, preserve_dots=False, apl=None):
     duration, targets, bl = validate(document)
     draft = document.get("model") == "observed_windows"
     if draft and not observed:
@@ -133,7 +165,13 @@ def generate(document, exact=False, observed=False, fragment=False):
     if static and not exact:
         raise ValueError("boss phases require --exact")
     cooldown = max(5160.0, duration + 1)
-    dummy_duration = duration + 1
+    total = round(duration*1000)
+    if total < 3 or abs(total-duration*1000) > .000001:
+        raise ValueError("iteration guard needs a whole number of milliseconds, at least three")
+    if preserve_dots != (apl is not None):
+        raise ValueError("supply --preserve-dots and --apl together")
+    dummy_duration = (total-1)/1000
+    guards = ["RouteAnchor" if static else ""]
     lines = [
         "# Generated teaching encounter overlay; a player profile is required.",
         "# SimC parsing and runtime validation must be performed separately.",
@@ -161,16 +199,26 @@ def generate(document, exact=False, observed=False, fragment=False):
         lines[index:index+1] = ["enemy=RouteAnchor"] + [
             f"enemy={t['simc_name']}" for t in static] + ["active=none", "merge_enemy_priority_dmg=1"]
         lines.append("# Static bosses. Invulnerability can clear debuffs and halt actors.")
+        if preserve_dots:
+            lines.append("# DoT proxy. Zero damage keeps the boss in AoE lists. Check primary attacks.")
         for target in static:
-            intervals = [(0, round(target["start"]*1000)), *immunity(target),
-                         (round(target["end"]*1000), round(duration*1000))]
+            phases = immunity(target)
+            intervals = [(0, round(target["start"]*1000)), *phases,
+                         (round(target["end"]*1000), total)]
             for a, b in intervals:
                 if b <= a:
                     continue
+                soft = preserve_dots and (a, b) in phases
+                if b == total:
+                    if total-a < 3:
+                        raise ValueError("terminal boss exclusion too short for iteration guard")
+                    guards.append(target["simc_name"])
+                    b -= 1
                 span = fmt((b-a)/1000)
-                lines.append(f"raid_events+=/invulnerable,target={target['simc_name']},"
+                event = "vulnerable,multiplier=-1" if soft else "invulnerable"
+                lines.append(f"raid_events+=/{event},target={target['simc_name']},"
                              f"timestamps={fmt(a/1000)},cooldown={fmt(cooldown)},duration={span},"
-                             f"duration_min={span},duration_max={span},retarget=1")
+                             f"duration_min={span},duration_max={span}" + ("" if soft else ",retarget=1"))
     elif any(t["kind"] == "boss" for t in targets):
         lines.append("merge_enemy_priority_dmg=1")
     lines.append("# Nominal target coverage in seconds, independent of combat state.")
@@ -208,7 +256,15 @@ def generate(document, exact=False, observed=False, fragment=False):
         lines += ["# Bloodlust uses absolute timestamps rather than pull numbers.",
                   "raid_events+=/buff,buff_name=bloodlust,duration=40,"
                   "duration_min=40,duration_max=40,timestamps=" + ":".join(map(fmt, bl))]
-    lines.append("# This overlay does not configure priority targeting or geometry.")
+    lines.append("# Release terminal invulnerability before reset. Suppress last-millisecond damage.")
+    for actor in guards:
+        target = f"target={actor}," if actor else ""
+        lines.append(f"raid_events+=/vulnerable,{target}multiplier=-1,timestamps={fmt((total-2)/1000)},"
+                     f"duration=1,duration_min=1,duration_max=1,cooldown={fmt(cooldown)}")
+    if preserve_dots:
+        lines.insert(0, retarget_apl(apl, targets))
+    else:
+        lines.append("# This overlay does not configure priority targeting or geometry.")
     return "\n".join(lines) + "\n"
 
 
@@ -218,11 +274,17 @@ def main():
     parser.add_argument("--exact", action="store_true", help="Use fixed duration bounds")
     parser.add_argument("--observed", action="store_true", help="Allow a reviewed observation proxy")
     parser.add_argument("--fragment", action="store_true", help="Allow a flagged partial diagnostic")
+    parser.add_argument("--preserve-dots", action="store_true", help="Use zero damage and explicit retargeting")
+    parser.add_argument("--apl", type=Path, help="Standalone save_actions export for DoT mode")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     try:
+        if args.output and args.output.resolve() in {args.timeline.resolve(),
+                                                   args.apl.resolve() if args.apl else None}:
+            raise ValueError("do not overwrite the ledger or APL")
         text = generate(json.loads(args.timeline.read_text(encoding="utf-8-sig")), args.exact,
-                        args.observed, args.fragment)
+                        args.observed, args.fragment, preserve_dots=args.preserve_dots,
+                        apl=args.apl.read_text(encoding="utf-8-sig") if args.apl else None)
         if args.output:
             args.output.write_text(text, encoding="utf-8")
         else:

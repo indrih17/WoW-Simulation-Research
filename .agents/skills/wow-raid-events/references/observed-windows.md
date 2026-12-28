@@ -18,6 +18,8 @@ Count starts from 1, including failed attempts. Omit `--key` for a single start.
 
 ## Check the result
 
+For selected finite targets include `--budget-npc ID` during extraction. Follow the [iteration controls](iteration-controls.md) before running statistical series or trying a phase that retains DoTs.
+
 After reviewing the draft, opt in to an observation proxy. This example uses a one-action timing probe. Use a compatible CLI and UTF-8 output.
 
 ```text

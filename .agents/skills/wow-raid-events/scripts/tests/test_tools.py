@@ -226,8 +226,9 @@ class RouteTests(unittest.TestCase):
     def test_long_route_dummy_is_one_start(self):
         self.document["duration"] = 6000
         text = generate(self.document, exact=True)
-        self.assertIn("timestamps=0,cooldown=6001,duration=6001", text)
-        self.assertIn("duration_min=6001,duration_max=6001", text)
+        self.assertIn("timestamps=0,cooldown=6001,duration=5999.999", text)
+        self.assertIn("multiplier=-1,timestamps=5999.998", text)
+        self.assertIn("duration_min=5999.999,duration_max=5999.999", text)
 
     def test_requires_provenance(self):
         del self.document["targets"][0]["evidence"]

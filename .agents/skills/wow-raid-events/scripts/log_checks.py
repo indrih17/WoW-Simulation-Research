@@ -140,6 +140,8 @@ class Facts:
         self.health = defaultdict(set)
         self.healed = Counter()
         self.group_hp = Counter()
+        self.budget_npcs = set()
+        self.hp_events = defaultdict(list)
         self.external_hp = Counter()
         self.contacts = defaultdict(list)
         self.mirrored = defaultdict(set)
@@ -172,6 +174,8 @@ class Facts:
             if amount:
                 totals = self.group_hp if eligible else self.external_hp
                 totals[guid] += amount
+                if self.budget_npcs and guid.split("-")[-2] in self.budget_npcs and eligible:
+                    self.hp_events[guid].append([t, row[1], amount])
         else:
             amount = 0
         if eligible and (row[0] == "SPELL_ABSORBED" or amount):

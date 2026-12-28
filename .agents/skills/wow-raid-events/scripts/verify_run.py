@@ -15,6 +15,8 @@ DAMAGE = re.compile(r"(\d+\.\d{3}) (Player|Pet) '(.*?)' .*? Enemy '(.*?)' for ([
 BUFF = re.compile(r"(\d+\.\d{3}) Player '(.*?)' (gains|loses) Buff '(.*?)'")
 STRENGTH = re.compile(r"\bvalue=([0-9.eE+-]+),")
 SUMMON = re.compile(r"\d+\.\d{3} Enemy '(.*?)' summons (\S+)")
+SWITCH = re.compile(r"(\d+\.\d{3}) Player '(.*?)' schedules execute for Action 'retarget'")
+ACTION = re.compile(r"\d+\.\d{3} Player '.*?' Action '(.*?)'")
 
 
 def load(path):
@@ -111,7 +113,8 @@ def scenario_targets(path, ledger):
     return targets
 
 
-def verify(ledger, trace, report, expected_buffs=None, roles=None, scenario=None):
+def verify(ledger, trace, report, expected_buffs=None, roles=None, scenario=None, *,
+           preserve_dots=False, primary_action="bear_melee", capture=None):
     duration, targets, lust = validate(ledger)
     end = round(duration*1000)
     static = static_windows(ledger)
@@ -153,11 +156,14 @@ def verify(ledger, trace, report, expected_buffs=None, roles=None, scenario=None
     gains, losses = defaultdict(list), defaultdict(list)
     strengths = defaultdict(list)
     actual = {name: name for name in static}
+    switches, primary, ticks = [], defaultdict(list), defaultdict(list)
 
     def collect():
         for line in trace:
             if m := SUMMON.match(line):
                 actual[m[1]+"_"+m[2]] = m[2]
+            elif preserve_dots and (m := SWITCH.match(line)):
+                switches.append(ms(m[1]))
             elif m := BUFF.match(line):
                 store = gains if m[3] == "gains" else losses
                 store[m[2], m[4]].append(ms(m[1]))
@@ -166,11 +172,23 @@ def verify(ledger, trace, report, expected_buffs=None, roles=None, scenario=None
                     strengths[m[2]].append(float(value[1]) if value else None)
             elif m := DAMAGE.match(line):
                 value = float(m[5])
+                if preserve_dots and (action := ACTION.match(line)):
+                    if action[1] == primary_action:
+                        primary[m[4]].append(ms(m[1]))
+                    if " ticks (" in line and not value:
+                        ticks[m[4]].append(ms(m[1]))
                 if value > 0:
                     owner = m[3] if m[2] == "Player" else "Pet:"+m[3]
                     damage[m[4]].append((ms(m[1]), owner, value))
             yield line
-    windows = read_trace(collect(), end, static=static)
+    guards = {}
+    windows = read_trace(collect(), end, static=static, preserve_dots=preserve_dots,
+                         guard_report=guards)
+    for actor, guard in guards.items():
+        if not all(guard.values()):
+            warnings.append(f"{actor}: missing terminal protection, check later iterations")
+    if preserve_dots and len(players) != 1:
+        raise ValueError("DoT mode needs a single player")
     if set(windows) != set(names.values()):
         raise ValueError("trace actor set differs from ledger")
     for enemy in damage.keys() - actual.keys():
@@ -185,6 +203,8 @@ def verify(ledger, trace, report, expected_buffs=None, roles=None, scenario=None
         guid = row["guid"]
         actor = names[guid]
         events = by_actor.get(actor, [])
+        if capture is not None:
+            capture[guid] = events
         a, b = windows[actor]
         if not same_times([round(row["start"]*1000), round(row["end"]*1000)], [a,b]):
             issues.append(f"{actor}: different summon or dismissal time")
@@ -202,6 +222,19 @@ def verify(ledger, trace, report, expected_buffs=None, roles=None, scenario=None
                         for t, _, v in items if start <= t < finish)
             phases.append(dict(guid=guid, start_ms=start, end_ms=finish, before=before,
                                during=during, after=after, other_during=other))
+            if preserve_dots:
+                changes = [t for t in switches if start <= t < finish]
+                wasted = [t for t in primary[actor] if start <= t < finish]
+                on_others = sum(start <= t < finish for k,v in primary.items() if k != actor for t in v)
+                phases[-1].update(primary_action=primary_action, primary_on_protected=wasted,
+                                  primary_elsewhere=on_others, retarget_ms=changes,
+                                  zero_ticks=sum(start <= t < finish for t in ticks[actor]))
+                if not changes or not on_others:
+                    issues.append(f"{actor}: retarget or alternate primary attack missing")
+                elif any(t > changes[0] for t in wasted):
+                    issues.append(f"{actor}: primary attack on protected boss after retarget")
+                elif wasted:
+                    warnings.append(f"{actor}: primary attack during retarget latency")
             if during:
                 issues.append(f"{actor}: damage during immunity")
             if not before or not after or not other:
@@ -254,6 +287,7 @@ def verify(ledger, trace, report, expected_buffs=None, roles=None, scenario=None
         results[name] = dict(dps=dps, prioritydps=prio, trace_priority= bosses[name]/duration,
                              buffs=checked)
     return dict(schema_version=1, issues=issues, warnings=warnings, players=results,
+                iteration_guards=guards,
                 phases=phases, by_guid=budgets, budget_flags=dict(Counter(
                     flag for x in budgets.values() for flag in x["warnings"])))
 
@@ -265,12 +299,15 @@ def main():
     parser.add_argument("json2", type=Path)
     parser.add_argument("--buffs", type=Path, help="Player to buff to gain times in ms")
     parser.add_argument("--priority-guid", action="append")
+    parser.add_argument("--preserve-dots", action="store_true")
+    parser.add_argument("--primary-action", default="bear_melee", help="Single-target trace action")
     parser.add_argument("--scenario", type=Path, help="GUID-commented fixed .simc instead of ledger timings")
     args = parser.parse_args()
     try:
         with args.trace.open(encoding="utf-8-sig") as stream:
             result = verify(load(args.ledger), stream, load(args.json2),
-                            load(args.buffs) if args.buffs else None, args.priority_guid, args.scenario)
+                            load(args.buffs) if args.buffs else None, args.priority_guid, args.scenario,
+                            preserve_dots=args.preserve_dots, primary_action=args.primary_action)
         print(json.dumps(result, indent=2, allow_nan=False))
         return int(bool(result["issues"]))
     except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:

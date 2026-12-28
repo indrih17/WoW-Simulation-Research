@@ -140,6 +140,7 @@ def read_key(lines, key=None, include_late=False, damage_only=False, evidence=No
 
 
 STATIC = re.compile(r"(\d+\.\d{3}) Enemy '(.*?)' (gains|loses) Buff 'invulnerable'")
+ZERO = re.compile(r"(\d+\.\d{3}) Enemy '(.*?)' (gains|loses) Buff 'vulnerable'")
 
 
 def static_windows(document):
@@ -154,15 +155,27 @@ def static_windows(document):
     return result
 
 
-def read_trace(lines, duration, anchor_hits=None, static=None):
+def read_trace(lines, duration, anchor_hits=None, static=None, *, preserve_dots=False,
+               guard_report=None):
     windows, active = {}, {}
     anchors = set()
     positive = defaultdict(list)
     toggles = defaultdict(list)
+    zeros = defaultdict(list)
+    protected = set()
     longest = reports = 0
     for line in lines:
-        if static and (toggle := STATIC.match(line)) and toggle[2] in static:
+        if toggle := STATIC.match(line):
             toggles[toggle[2]].append((ms(toggle[1]), toggle[3]))
+        elif toggle := ZERO.match(line):
+            stamp = ms(toggle[1])
+            if toggle[3] == "gains" and "(value=-1," not in line:
+                if preserve_dots and toggle[2] in (static or {}):
+                    raise ValueError("unexpected vulnerability multiplier")
+            elif toggle[3] == "gains" and duration-3 <= stamp <= duration-2:
+                protected.add(toggle[2])
+            elif stamp < duration:
+                zeros[toggle[2]].append((stamp, toggle[3]))
         if line.startswith("DPS Ranking:"):
             reports += 1
         stamp = STAMP.match(line)
@@ -187,15 +200,27 @@ def read_trace(lines, duration, anchor_hits=None, static=None):
             windows[actor] = start, t
         elif actor not in windows or t not in (windows[actor][1], duration):
             raise ValueError("unmatched or ambiguous dismissal")
+    if preserve_dots and not static:
+        raise ValueError("DoT verification needs static boss phases")
+    if guard_report is not None:
+        terminal = {k for k,(_,b,_) in (static or {}).items() if b < duration}
+        for actor in sorted(anchors | terminal | ({"RouteAnchor"} if static else set())):
+            released = (duration-1, "loses") in toggles[actor]
+            guard_report[actor] = dict(released=released, zero_multiplier=actor in protected)
     for actor, (a, b, phases) in (static or {}).items():
         expected = []
-        for start, end in [(0, a), *phases, (b, duration)]:
+        if preserve_dots:
+            soft = [(t, op) for u,v in phases for t,op in [(u,"gains"), (v,"loses")]]
+            if len(soft) != len(zeros[actor]) or any(
+                    abs(t-u)>1 or op != other for (t,op),(u,other) in zip(soft,zeros[actor])):
+                raise ValueError(f"{actor}: zero-damage transitions differ from ledger")
+        for start, end in [(0, a), *([] if preserve_dots else phases), (b, duration)]:
             if end > start:
                 expected.append((start, "gains"))
                 if end < duration:
                     expected.append((end, "loses"))
         actual = toggles[actor]
-        if actual and actual[-1] == (duration, "loses") and b < duration:
+        if actual and actual[-1] in ((duration, "loses"), (duration-1, "loses")) and b < duration:
             actual.pop()
         if actor in windows or len(expected) != len(actual) or any(
                 abs(t-u) > 1 or op != other for (t, op), (u, other) in zip(expected, actual)):
@@ -366,6 +391,7 @@ def main():
     parser.add_argument("--player", help="Exact player GUID or self for local player evidence")
     parser.add_argument("--proc-id", type=int, action="append", default=[], help="Verified proc ID")
     parser.add_argument("--expected-encounter", type=int, action="append", default=[])
+    parser.add_argument("--preserve-dots", action="store_true")
     parser.add_argument("--priority-guid", action="append", default=[],
                         help="Observed priority spawn GUID (repeatable)")
     parser.add_argument("--damage-only", action="store_true",
@@ -393,11 +419,14 @@ def main():
             if previous.get("completeness", {}).get("status") == "review":
                 meta["completeness"]["status"] = "review"
                 meta["completeness"]["flags"].append("ledger_requires_review")
+        guards = {}
         with args.trace.open(encoding="utf-8-sig") as stream:
-            trace = read_trace(stream, duration, anchor_hits, static)
+            trace = read_trace(stream, duration, anchor_hits, static, preserve_dots=args.preserve_dots,
+                               guard_report=guards)
         names, pulls = mapping(args.mapping)
         report = reconcile(hits, trace, duration, names, pulls)
         report["positive_anchor_hits"] = anchor_hits
+        report["iteration_guards"] = guards
         report["static_boss_phases_ms"] = static
         report["scope"] = ("fragment" if meta["completeness"]["status"] == "review"
                            else "observed presence, including immune periods")

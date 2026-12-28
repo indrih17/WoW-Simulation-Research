@@ -38,6 +38,8 @@ The timeline audit measures presence including immune time. [Runtime verificatio
 
 ## Check roles, effects and damage
 
+For multi-iteration use, check [terminal immunity and sampled AoE membership](iteration-controls.md). That guide also covers the optional DoT mode and iterative replay of selected HP or shield budgets. The ordinary verification report leaves all measured damage intact.
+
 - Supply one fixed `log=1` run with its own JSON2. The trace must retain the full English event stream and DPS ranking. For another fixed scenario pass `--scenario fixed.simc` with one GUID comment per count-one add and both duration bounds fixed. This uses the scenario's own selection and timings for comparison with the ledger evidence. Use the ledger directly for static bosses. Check omitted targets with the timeline audit.
 - Pass each independently reviewed `--priority-guid GUID`. Otherwise roles follow the ledger or declared scenario. Compare the JSON2 add list and static names with the trace. Sum positive player hits and ticks by mapped actor over the whole key. Compare total and selected-boss damage divided by wall time with JSON2 within 0.01 DPS. Missing priority DPS stays null. Resolve pet ownership and unsupported trace formats before attribution.
 - Bloodlust uses the selected recipient's full pairs as a party proxy. Verify gain times, losses before fight end and the 0.30 value. Do not equate 15% drums with 30% Bloodlust. For additional gains pass `--buffs buffs.json`, for example `{"Probe":{"killing_strikes_combat":[0,60000]}}`. Use sorted integer milliseconds from independent expectations. A hidden buff missing in JSON2 can still be checked in the trace. Check recipients individually if party schedules differ.

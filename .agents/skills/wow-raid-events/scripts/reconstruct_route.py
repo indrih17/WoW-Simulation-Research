@@ -16,10 +16,11 @@ def npc_id(guid):
 
 
 def reconstruct(lines, key=None, player=None, include_late=False, extra_lust=(),
-                immune_auras=(), expected=(), procs=(), access="group", bosses=()):
+                immune_auras=(), expected=(), procs=(), access="group", bosses=(), budget_npcs=()):
     if access not in ("group", "player") or (access == "player" and not player):
         raise ValueError("player windows require --player")
     evidence = Evidence(player, extra_lust, procs)
+    evidence.facts.budget_npcs = {str(n) for n in budget_npcs}
     hits, duration, meta = read_key(lines, key, include_late, evidence=evidence, expected=expected)
     phases = evidence.facts.phases(set(immune_auras))
     records = evidence.player_records()
@@ -47,6 +48,8 @@ def reconstruct(lines, key=None, player=None, include_late=False, extra_lust=(),
                "damage_ms": evidence.damage.get(guid), "absorption_ms": evidence.absorbed.get(guid),
                "absorbed": shields["by_target"].get(guid, 0), "death_ms": evidence.deaths.get(guid, []),
                "player_ms": [events[0][0], events[-1][0]] if events else None}
+        if row["npc_id"] in budget_npcs:
+            row["contact"]["hp_events"] = evidence.facts.hp_events[guid]
         if a == b:
             points.append(row)
             continue
@@ -68,7 +71,7 @@ def main():
     parser.add_argument("--key", type=int, help="1-based start index, including failed attempts")
     parser.add_argument("--player", help="Exact player GUID or self for local player evidence")
     parser.add_argument("--access", choices=("group", "player"), default="group")
-    for option in ("immune-aura", "expected-encounter", "proc-id", "boss-npc"):
+    for option in ("immune-aura", "expected-encounter", "proc-id", "boss-npc", "budget-npc"):
         parser.add_argument("--" + option, type=int, action="append", default=[],
                             help="Independently verified ID (repeatable)")
     parser.add_argument("--lust-id", type=int, action="append", default=[],
@@ -76,13 +79,14 @@ def main():
     parser.add_argument("--include-late", action="store_true", help="Include later non-hostile records")
     parser.add_argument("--output", type=Path, help="New local JSON file containing private GUIDs")
     args = parser.parse_args()
-    if any(i <= 0 for i in args.lust_id + args.immune_aura + args.expected_encounter + args.proc_id + args.boss_npc):
+    if any(i <= 0 for i in args.lust_id + args.immune_aura + args.expected_encounter + args.proc_id
+           + args.boss_npc + args.budget_npc):
         parser.error("IDs must be positive integers")
     try:
         with args.combat_log.open(encoding="utf-8-sig") as stream:
             ledger = reconstruct(stream, args.key, args.player, args.include_late, args.lust_id,
                                  args.immune_aura, args.expected_encounter, args.proc_id, args.access,
-                                 args.boss_npc)
+                                 args.boss_npc, args.budget_npc)
         text = json.dumps(ledger, indent=2, allow_nan=False)
         if args.output:
             with args.output.open("x", encoding="utf-8") as stream:

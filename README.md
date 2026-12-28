@@ -14,6 +14,8 @@ Start with one contested decision. Keep the baseline reproducible, screen small 
 
 ## Build encounter models from logs
 
+[Check later iterations](.agents/skills/wow-raid-events/references/iteration-controls.md) for extra AoE targets, compare damage immunity with a DoT-preserving proxy and replay measured party damage to refit a finite add window.
+
 [Validate fixed routes](.agents/skills/wow-raid-events/references/route-validation.md) against combat logs, runtime traces and JSON2. Check fragments, player access, immune phases, shield budgets, priority damage and independent DPS repeats.
 
 Reconstruct key boundaries, pull composition, distinct target spawns, chain pulls, boss phases, spawned adds, Bloodlust and downtime. Use MDT to contextualize planned initial composition while keeping the combat log as the source of observed events.

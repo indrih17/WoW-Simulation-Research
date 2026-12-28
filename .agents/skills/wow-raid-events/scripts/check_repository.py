@@ -91,6 +91,8 @@ def check(root):
                 "scripts/audit_route.py", "scripts/absorbs.py", "references/route-audit.md",
                 "scripts/reconstruct_route.py", "scripts/observations.py",
                 "scripts/log_checks.py", "scripts/verify_run.py", "scripts/compare_runs.py",
+                "scripts/check_aoe.py", "scripts/replay_budget.py", "scripts/tests/test_runtime.py",
+                "references/iteration-controls.md",
                 "references/route-validation.md", "scripts/tests/test_validation.py",
                 "references/observed-windows.md", "scripts/tests/test_observations.py"]
     for relative in required:

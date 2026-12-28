@@ -10,7 +10,7 @@ Turn observed World of Warcraft encounters into documented SimulationCraft model
 ## Choose a reference
 
 - Compare a combat log with a simulated route: [timeline audit](references/route-audit.md).
-- Reconstruct a route: [combat logs](references/combat-log-reconstruction.md), [event modeling](references/event-modeling.md), [model limitations](references/model-limitations.md).
+- Reconstruct a route: [extract observed windows](references/observed-windows.md), [combat logs](references/combat-log-reconstruction.md), [event modeling](references/event-modeling.md), [model limitations](references/model-limitations.md).
 - Research game data: [Warcraft CLI setup](references/warcraft-cli.md), [Wowhead, Wiki and guides](references/warcraft-content.md), [WCL and Lorrgs](references/warcraft-logs.md).
 - Inspect or compare simulations: [SimC and Raidbots](references/warcraft-simulation.md), [APL and reporting](references/apl-and-reporting.md).
 - For an unexplained action, reconcile [observed outcomes](references/proc-debugging.md) and [target selection](references/target-selection.md). Use `simc-dev` when available for engine implementation, DBC extraction, built-in APL changes, regression tests and PR review.
@@ -34,6 +34,7 @@ Load only the references relevant to the task. Distribute the entire skill folde
 - Combat logs establish observations; MDT describes planned initial composition. Neither a route plan nor a guide proves target lifetimes.
 - Never invent GUIDs, IDs, HP, timestamps, simulation outputs or unavailable history.
 - Keep the observed, attackable and priority windows distinct. Target replacement may lose state continuity.
+- Compare active GUID sets as well as counts. Review missing targets against player and priority evidence. Check for anchor damage at time zero.
 - Duration-based adds can have synthetic HP. Additional DPS does not automatically shorten their lifetime.
 - A finite timestamp list controls event starts. Check scheduler behavior and duration bounds in the actual build.
 - The route generator retains `duration_stddev=1` for approximate windows; use `--exact` for fixed lifetime bounds.

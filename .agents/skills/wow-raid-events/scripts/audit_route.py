@@ -10,13 +10,15 @@ from pathlib import Path
 
 from build_route import validate
 from absorbs import AURAS, Shields
+from observations import Evidence, missing_impact
 
 DAMAGE = {"SWING_DAMAGE", "SWING_DAMAGE_LANDED", "SPELL_DAMAGE",
           "SPELL_PERIODIC_DAMAGE", "RANGE_DAMAGE"}
 RELEVANT = DAMAGE | AURAS | {"CHALLENGE_MODE_START", "CHALLENGE_MODE_END", "UNIT_DIED",
                              "COMBATANT_INFO", "SPELL_ABSORBED"}
 CLOCK = re.compile(r"(\d+/\d+/\d{4} \d\d:\d\d:\d\d\.\d{3})(\d?)")
-EVENT = re.compile(r"(\d+\.\d{3}) Enemy '.*?' (summons|dismisses) (\S+)")
+EVENT = re.compile(r"(\d+\.\d{3}) Enemy '(.*?)' (summons|dismisses) (\S+)")
+HIT = re.compile(r" hits Enemy '(.*?)' for (\d+(?:\.\d+)?) \S+ damage")
 STAMP = re.compile(r"(\d+\.\d{3}) ")
 
 
@@ -24,7 +26,7 @@ def ms(value):
     return int(value.replace(".", ""))
 
 
-def read_key(lines, key=None, include_late=False, damage_only=False):
+def read_key(lines, key=None, include_late=False, damage_only=False, evidence=None):
     """Use millisecond wall time. Never combine attempts or mirrored files."""
     starts = 0
     selected = finished = False
@@ -35,6 +37,8 @@ def read_key(lines, key=None, include_late=False, damage_only=False):
         stamp, _, payload = line.partition("  ")
         kind = payload.split(",", 1)[0]
         if kind == "COMBAT_LOG_VERSION":
+            if finished:
+                continue
             fields = payload.strip().split(",")
             if len(fields) < 6 or fields[1:5] != ["22", "ADVANCED_LOG_ENABLED", "1", "BUILD_VERSION"]:
                 raise ValueError(f"line {n}: expected advanced combat log v22")
@@ -76,6 +80,11 @@ def read_key(lines, key=None, include_late=False, damage_only=False):
                 roster.add(row[1])
         elif kind == "UNIT_DIED":
             deaths.add(row[5])
+            if evidence and row[5].startswith(("Creature-", "Vehicle-")):
+                evidence.deaths[row[5]].append(t)
+        elif kind in AURAS and row[5].startswith("Player-"):
+            if evidence:
+                evidence.aura(row, t)
         elif row[5].startswith(("Creature-", "Vehicle-")):
             guid = row[5]
             if kind in AURAS:
@@ -88,6 +97,8 @@ def read_key(lines, key=None, include_late=False, damage_only=False):
                 shields.absorb(row, t, eligible)
             elif eligible:
                 damage_guids.add(guid)
+            if eligible and evidence:
+                evidence.attack(row, t)
             if not group:
                 continue
             if not hostile:
@@ -103,6 +114,8 @@ def read_key(lines, key=None, include_late=False, damage_only=False):
             hits[guid] = hits[guid][0], max(hits[guid][1], t)
     if not finished or not hits or max(b for a, b in hits.values()) > duration:
         raise ValueError("need a complete successful key with in-bounds damage")
+    if evidence:
+        evidence.finish(roster, duration)
     return hits, duration, {"start": zero.isoformat(timespec="milliseconds"), "suffix": suffix,
                             "absorbs": None if damage_only else shields.report(damage_guids),
                             "build": version, "zone": zone, "level": level,
@@ -110,8 +123,10 @@ def read_key(lines, key=None, include_late=False, damage_only=False):
                             "include_late": include_late, "last_nonhostile_ms": late}
 
 
-def read_trace(lines, duration):
+def read_trace(lines, duration, anchor_hits=None):
     windows, active = {}, {}
+    anchors = set()
+    positive = defaultdict(list)
     longest = reports = 0
     for line in lines:
         if line.startswith("DPS Ranking:"):
@@ -119,10 +134,14 @@ def read_trace(lines, duration):
         stamp = STAMP.match(line)
         if stamp:
             longest = max(longest, ms(stamp[1]))
+            if anchor_hits is not None and (hit := HIT.search(line)):
+                if float(hit[2]) > 0:
+                    positive[hit[1]].append([ms(stamp[1]), float(hit[2])])
         match = EVENT.match(line)
         if not match:
             continue
-        t, verb, actor = ms(match[1]), match[2], match[3]
+        t, verb, actor = ms(match[1]), match[3], match[4]
+        anchors.add(match[2])
         if verb == "summons":
             if actor in active or actor in windows:
                 raise ValueError("repeated actor name or multiple iterations")
@@ -136,6 +155,9 @@ def read_trace(lines, duration):
             raise ValueError("unmatched or ambiguous dismissal")
     if longest != duration or reports != 1 or active or not windows:
         raise ValueError(f"need one complete English CLI trace with adds, end {duration} ms (saw {longest})")
+    if anchor_hits is not None:
+        for actor in sorted(anchors):
+            anchor_hits.extend([actor, t, amount] for t, amount in positive[actor])
     return windows
 
 
@@ -171,18 +193,22 @@ def mapping(path):
 
 
 def compare(observed, simulated, duration):
-    changes = defaultdict(lambda: [0, 0])
+    if duration <= 0:
+        raise ValueError("duration must be positive")
+    changes = defaultdict(list)
     cuts = {0, duration}
     for side, windows in enumerate((observed, simulated)):
-        for start, end in windows.values():
+        for guid, (start, end) in windows.items():
             if not 0 <= start <= end <= duration:
                 raise ValueError("window outside key")
             if start == end:
                 continue
-            changes[start][side] += 1
-            changes[end][side] -= 1
+            changes[start].append((side, guid, True))
+            changes[end].append((side, guid, False))
             cuts.update((start, end))
-    counts = [0, 0]
+    active = [set(), set()]
+    mismatches = []
+    unequal_sets = hidden = symmetric = 0
     totals = [0, 0]
     empty = [0, 0]
     errors = different = 0
@@ -190,8 +216,20 @@ def compare(observed, simulated, duration):
     cuts = sorted(cuts)
     for start, end in zip(cuts, cuts[1:]):
         dt = end - start
+        for side, guid, entering in changes[start]:
+            if entering:
+                active[side].add(guid)
+            else:
+                active[side].remove(guid)
+        counts = list(map(len, active))
+        if active[0] != active[1]:
+            missing = active[0] - active[1]
+            extra = active[1] - active[0]
+            mismatches.append([start, end, sorted(missing), sorted(extra)])
+            unequal_sets += dt
+            hidden += dt if counts[0] == counts[1] else 0
+            symmetric += dt * (len(missing) + len(extra))
         for side in range(2):
-            counts[side] += changes[start][side]
             totals[side] += dt * counts[side]
             if not counts[side]:
                 empty[side] += dt
@@ -200,6 +238,11 @@ def compare(observed, simulated, duration):
             errors += dt * abs(counts[0] - counts[1])
         segments.append([start, end, *counts])
     return {"target_seconds": [x / 1000 for x in totals],
+            "equal_set_pct": 100 * (duration - unequal_sets) / duration,
+            "different_set_seconds": unequal_sets / 1000,
+            "equal_count_wrong_set_seconds": hidden / 1000,
+            "symmetric_difference_target_seconds": symmetric / 1000,
+            "set_mismatches_ms": mismatches,
             "delta_target_seconds": (totals[1] - totals[0]) / 1000,
             "equal_count_pct": 100 * (duration - different) / duration,
             "zero_target_seconds": [x / 1000 for x in empty],
@@ -222,6 +265,21 @@ def summarize_groups(groups, hits, sim):
     return groups
 
 
+def pull_groups(hits):
+    """Connected positive observed windows, independent of simulated timing."""
+    groups = []
+    for guid in sorted(hits, key=lambda g: (hits[g], g)):
+        start, end = hits[guid]
+        if start == end:
+            continue
+        if not groups or start > groups[-1]["end_ms"]:
+            groups.append({"start_ms": start, "end_ms": end, "members": []})
+        group = groups[-1]
+        group["end_ms"] = max(group["end_ms"], end)
+        group["members"].append(guid)
+    return groups
+
+
 def reconcile(hits, trace, duration, names, pulls=None):
     if set(names.values()) != set(trace):
         raise ValueError("actor map differs from trace: check names, count and scenario")
@@ -238,18 +296,7 @@ def reconcile(hits, trace, duration, names, pulls=None):
     result["by_guid_ms"] = {
         g: [*hits[g], *sim[g], sim[g][0] - hits[g][0], sim[g][1] - hits[g][1]]
         for g in sorted(common, key=lambda g: (hits[g], g))}
-    # Connected windows in the observation, independent of simulated timing.
-    groups = []
-    for guid in sorted(hits, key=lambda g: (hits[g], g)):
-        start, end = hits[guid]
-        if start == end:
-            continue
-        if not groups or start > groups[-1]["end_ms"]:
-            groups.append({"start_ms": start, "end_ms": end, "members": []})
-        group = groups[-1]
-        group["end_ms"] = max(group["end_ms"], end)
-        group["members"].append(guid)
-    result["pull_proxies"] = summarize_groups(groups, hits, sim)
+    result["pull_proxies"] = summarize_groups(pull_groups(hits), hits, sim)
     if pulls:
         labeled = defaultdict(list)
         for guid in common:
@@ -268,18 +315,26 @@ def main():
     parser.add_argument("trace", type=Path)
     parser.add_argument("mapping", type=Path, help="generator ledger or GUID-commented .simc")
     parser.add_argument("--key", type=int, help="1-based start index, including failed attempts")
+    parser.add_argument("--player", help="Exact player GUID or self for local player evidence")
+    parser.add_argument("--priority-guid", action="append", default=[],
+                        help="Observed priority spawn GUID (repeatable)")
     parser.add_argument("--damage-only", action="store_true",
                         help="legacy control excluding SPELL_ABSORBED from observed windows")
     parser.add_argument("--include-late", action="store_true",
                         help="also extend known targets to subsequent non-hostile damage records")
     args = parser.parse_args()
     try:
+        evidence = Evidence(args.player)
         with args.combat_log.open(encoding="utf-8-sig") as stream:
-            hits, duration, meta = read_key(stream, args.key, args.include_late, args.damage_only)
+            hits, duration, meta = read_key(stream, args.key, args.include_late, args.damage_only, evidence)
+        anchor_hits = []
         with args.trace.open(encoding="utf-8-sig") as stream:
-            trace = read_trace(stream, duration)
+            trace = read_trace(stream, duration, anchor_hits)
         names, pulls = mapping(args.mapping)
         report = reconcile(hits, trace, duration, names, pulls)
+        report["positive_anchor_hits"] = anchor_hits
+        report["missing_impact"] = missing_impact(
+            hits, report["log_only"], evidence, meta, set(args.priority_guid))
         print(json.dumps({"schema_version": 1, "key": meta, "duration_ms": duration,
                           "order": ["log", "sim"], **report}, indent=2))
     except (OSError, ValueError, IndexError, csv.Error, TypeError) as exc:

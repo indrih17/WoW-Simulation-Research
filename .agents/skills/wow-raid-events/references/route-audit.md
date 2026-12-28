@@ -1,6 +1,6 @@
 # Audit a route against a combat log
 
-Use [audit_route.py](../scripts/audit_route.py) after [reconstruction](combat-log-reconstruction.md). Keep the original scenario unchanged. Capture one English SimC CLI trace with the same time origin and end as the key. Use fixed bounds for a timing control. A jittered trace describes one realization. Run from the repository root with a compatible player profile.
+Use [audit_route.py](../scripts/audit_route.py) after [reconstruction](combat-log-reconstruction.md) or [automatic extraction](observed-windows.md). Keep the original scenario unchanged. Capture one English SimC CLI trace with the same time origin and end as the key. Use fixed bounds for a timing control. A jittered trace describes one realization. Run from the repository root with a compatible player profile.
 
 ```text
 simc.exe player.simc route.simc iterations=1 threads=1 seed=71319 log=1 > trace.txt
@@ -31,4 +31,14 @@ All intervals are half-open. Arrays of paired metrics use [log, SimC]. Deltas us
 
 Compare `all` with `common` (shared GUIDs). Each `segments_ms` row gives [start, end, log count, sim count]. Integrate count over time for target-seconds and absolute count difference for absolute target-seconds. `different_seconds` counts unequal time once regardless of magnitude. `equal_count_pct` includes shared downtime. Zero-target time is the complement of covered windows in the key.
 
+Compare `equal_set_pct` with `equal_count_pct`. The sweep checks full active GUID sets on every interval between changes at millisecond resolution. `different_set_seconds` includes `equal_count_wrong_set_seconds`. Each `set_mismatches_ms` row contains [start, end, missing GUIDs, extra GUIDs]. `symmetric_difference_target_seconds` integrates missing plus extra counts. Swapping one target for another for one second costs two target-seconds even when counts agree. Points stay outside the integral.
+
+Inspect `positive_anchor_hits` for [summoner name, time in ms, amount] from positive English `hits Enemy` damage lines against the summoning enemy. A hit can precede invulnerability at zero. An empty list covers only recognized direct hit lines. Check ticks, other actors, state changes and report attribution separately.
+
 `pull_proxies` groups touching or overlapping positive observed windows across the key. Compare each group's span with the simulated span of its matched members. Missing groups have null deltas. A ledger also provides `ledger_pulls` by declared label on shared GUIDs, preserving chain pulls. Review membership and target-seconds even when span deltas are zero. Neither grouping proves combat transitions. Do not repair the original route automatically.
+
+## Assess missing targets
+
+Add `--player self` or an exact player GUID and repeat `--priority-guid` for independently selected priority spawn GUIDs. Missing priority input leaves priority fields null. Unknown selections fail. `missing_impact.targets` ranks log-only GUIDs by observed duration, including points. For each, compare absorbed amount and overlap with other observed targets, retained targets and other priority targets. Each overlap uses a union of log windows to avoid double counting. Across different missing GUIDs the sum measures target-time. A priority flag covers the full selected window. Check phase-specific priority separately.
+
+Player evidence requires the selected source GUID. Pets are excluded. `same_ms_multi_target` rows give [ms, spell ID, event types on missing target, other GUIDs] for a common timestamp and spell, excluding swings. `also_on_retained` and `also_on_priority` summarize those coincidences. Inspect periodic ticks, absorbed records and simultaneous actions before inferring shared AoE or a common cast. Distinct timestamps are neither hit counts nor cast counts. No record proves continuous access. Estimating DPS or priority displacement requires a controlled simulation.

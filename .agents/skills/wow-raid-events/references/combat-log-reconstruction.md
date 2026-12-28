@@ -6,6 +6,8 @@ Find key start/end markers if the format includes them. If not, state the altern
 
 ## Spawn ledger
 
+For advanced v22 logs use the [observed-window workflow](observed-windows.md) to draft a ledger and pull table. Keep unknown classifications explicit.
+
 Use the full GUID of each observed spawn, not the NPC ID or display name. Store NPC identity and its source, initial/spawned classification, earliest interaction/damage/spawn evidence, last damage/death/despawn evidence, pull membership, player access, appearance/disappearance bounds and confidence. GUID formats vary by game/log version; do not apply one extraction pattern universally.
 
 The first hit is not necessarily spawn and the last hit is not necessarily death. Keep existence, attackable, observed-damage and priority windows distinct. Explicit death evidence is stronger than last-hit inference, subject to log completeness. For uncertain bounds, retain intervals and declared sensitivity variants. Splitting one target into separate actors can lose dots and other persistent state.

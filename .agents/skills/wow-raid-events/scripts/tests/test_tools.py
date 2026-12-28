@@ -149,7 +149,7 @@ class RouteTests(unittest.TestCase):
                     route.write_text(generate(self.document, exact), encoding="utf-8")
                     run = subprocess.run(
                         [str(exe), "druid=RouteSmoke", "spec=guardian", "level=90",
-                         "actions.precombat=bear_form", "actions=thrash", route.name,
+                         "actions.precombat=bear_form", "actions=thrash,if=time>0", route.name,
                          "iterations=1", "threads=1", "seed=71319", "log=1", "json2=route.json"],
                         cwd=tmp, capture_output=True, text=True, encoding="utf-8",
                         errors="replace", timeout=60)
@@ -159,6 +159,7 @@ class RouteTests(unittest.TestCase):
                                           [t["simc_name"] for t in expected])
                     self.assertIn("invulnerable", [e["type"] for e in events])
                     lines = run.stdout.splitlines()
+                    self.assertFalse(any(" hits Enemy 'Fluffy_Pillow' " in line for line in lines))
                     for target in expected:
                         name = target["simc_name"]
                         for verb, key in (("summons", "start"), ("dismisses", "end")):

@@ -27,6 +27,7 @@ def validate(document):
     duration = seconds(document.get("duration"), "duration")
     if duration <= 0:
         raise ValueError("duration must be positive")
+    observed = document.get("model") == "observed_windows"
     targets = document.get("targets")
     if not isinstance(targets, list) or not targets:
         raise ValueError("targets must be nonempty")
@@ -56,9 +57,9 @@ def validate(document):
         start, end = seconds(target.get("start"), "start"), seconds(target.get("end"), "end")
         if end <= start or end > duration:
             raise ValueError(f"{guid}: require 0 <= start < end <= duration")
-        if target.get("kind") not in ("trash", "boss"):
+        if target.get("kind") not in ("trash", "boss") and not (observed and target.get("kind") == "unknown"):
             raise ValueError(f"{guid}: kind must be trash or boss")
-        if target.get("origin") not in ("initial", "spawned"):
+        if target.get("origin") not in ("initial", "spawned") and not (observed and target.get("origin") == "unknown"):
             raise ValueError(f"{guid}: origin must be initial or spawned")
         if target.get("confidence") not in ("confirmed", "estimated"):
             raise ValueError(f"{guid}: confidence must be confirmed or estimated")
@@ -91,8 +92,11 @@ def coverage(targets):
     return windows
 
 
-def generate(document, exact=False):
+def generate(document, exact=False, observed=False):
     duration, targets, bl = validate(document)
+    draft = document.get("model") == "observed_windows"
+    if draft and not observed:
+        raise ValueError("review observed windows first, then use --observed for a proxy overlay")
     cooldown = max(5160.0, duration + 1)
     dummy_duration = duration + 1
     lines = [
@@ -103,11 +107,13 @@ def generate(document, exact=False):
         "fixed_time=1", f"max_time={fmt(duration)}",
         "vary_combat_length=0", "strict_parsing=1",
         "desired_targets=1", "ignore_invulnerable_targets=1", "override.bloodlust=0",
-        "# Baseline anchor unavailable throughout the route; one timestamp start.",
+        "# Anchor invulnerability requested at zero. Check for earlier actions at the same timestamp.",
         f"raid_events=/invulnerable,timestamps=0,cooldown={fmt(cooldown)},"
         f"duration={fmt(dummy_duration)},duration_min={fmt(dummy_duration)},"
         f"duration_max={fmt(dummy_duration)},retarget=1",
     ]
+    if draft:
+        lines.append("# Observed windows only. Unknown kinds use generic adds. Point observations omitted.")
     lines.append("# Nominal target coverage in seconds, independent of combat state.")
     previous = 0
     for start, end in coverage(targets):
@@ -148,10 +154,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("timeline", type=Path)
     parser.add_argument("--exact", action="store_true", help="Use fixed duration bounds")
+    parser.add_argument("--observed", action="store_true", help="Allow a reviewed observation proxy")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     try:
-        text = generate(json.loads(args.timeline.read_text(encoding="utf-8-sig")), args.exact)
+        text = generate(json.loads(args.timeline.read_text(encoding="utf-8-sig")), args.exact, args.observed)
         if args.output:
             args.output.write_text(text, encoding="utf-8")
         else:

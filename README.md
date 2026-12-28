@@ -18,7 +18,7 @@ Reconstruct key boundaries, pull composition, distinct target spawns, chain pull
 
 Choose between **Dungeon Route** for a health-driven model and **Raid Events** for observed time windows. The choice matters: fixed lifetimes answer damage under the same windows, while a health-driven route can answer questions about changing kill times only with appropriate target health and group-damage assumptions.
 
-The intended result is an evidence-backed pull table, documented model inputs and an encounter profile with explicit uncertainty and verification status. For Dungeon Route, verify the format and required inputs against the selected implementation/build; do not infer missing HP from target lifetimes. The bundled generator produces Raid Events overlays from an already reconstructed ledger; it is not an automatic raw-log parser or a Dungeon Route exporter.
+The intended result is an evidence-backed pull table, documented model inputs and an encounter profile with explicit uncertainty and verification status. For Dungeon Route, verify the format and required inputs against the selected implementation/build. Do not infer missing HP from target lifetimes. For Raid Events, [draft observed windows from an advanced v22 log](.agents/skills/wow-raid-events/references/observed-windows.md), review uncertain targets and [audit active GUID sets and missing targets](.agents/skills/wow-raid-events/references/route-audit.md).
 
 Read: [combat-log reconstruction](.agents/skills/wow-raid-events/references/combat-log-reconstruction.md), [event modeling](.agents/skills/wow-raid-events/references/event-modeling.md), [model choice](.agents/skills/wow-raid-events/references/model-limitations.md), [validation](.agents/skills/wow-raid-events/references/validation.md).
 
@@ -66,7 +66,7 @@ python .agents/skills/wow-raid-events/scripts/check_repository.py
 python -m unittest discover -s .agents/skills/wow-raid-events/scripts/tests -v
 ```
 
-The route generator consumes an already reconstructed spawn ledger; it does not infer a route from raw logs. Bundled data is explicitly synthetic. Generated overlays require a real player profile and compatible SimC engine validation.
+Use `reconstruct_route.py` to draft a ledger and `build_route.py` to generate an overlay after review. Bundled data is explicitly synthetic. Generated overlays require a real player profile and compatible SimC engine validation.
 
 The optional Warcraft CLI needs Python 3.12+ and dependencies. Follow [setup](.agents/skills/wow-raid-events/references/warcraft-cli.md). Recreate its ignored virtual environment after copying or moving the skill. WCL requires credentials and SimC runs require a configured engine binary; installing the CLI alone provides neither.
 

@@ -9,7 +9,9 @@ python .agents/skills/wow-raid-events/scripts/compare_results.py .agents/skills/
 python .agents/skills/wow-raid-events/scripts/compare_results.py baseline.json variant.json --json
 ```
 
-Input schema_version=1 has a nonempty cases list; its first case is baseline. Each case requires label, action, owner, num_executes, num_direct_results, damage and damage_scope. Counters are numeric means or objects with numeric mean. Reject negative/nonfinite/bool/missing values and duplicate labels. Action, owner and damage scope must agree.
+Each file requires integer schema_version=1 and a nonempty cases list. The first case of the first file is baseline. Each case requires label, action, owner, num_executes, num_direct_results, damage and damage_scope. Counters are numeric means or objects with numeric mean. Reject negative/nonfinite/bool/missing values and duplicate labels. Action, owner and damage scope must agree.
+
+Require matching `spell_id` values across all cases, including missing on only one side. Null and omitted both mean unavailable. SimC can emit zero for auto attacks. Compare all-zero or all-unavailable cases only by name, owner and scope, flagged `spell_id_checked=false`. Positive IDs must match exactly. Check aggregation and child attribution separately.
 
 The tool reports ratio of means and absolute/percentage deltas; zero denominators are undefined/null. It does not infer significance, confidence intervals or causality. Damage/result is intentionally not treated as a physical metric when direct/compound scope is unknown. The bundled comparison uses explicitly synthetic values and fictional action labels.
 
@@ -24,6 +26,8 @@ Supported layout is `sim.players[].stats` with children; pet stats require expli
 Default damage-field is actual_amount, which can include direct/tick contributions. Compound amount can aggregate children. Neither default means direct-only damage. Sample objects must have mean; sum/count are not substitutes. Missing fields are rejected unless --missing-zero explicitly declares the supported zero assumption. Output records selected path, owner, spell ID, source hash and assumptions. Tests use synthetic reports.
 
 ## Build a route overlay
+
+Start from [observed windows](observed-windows.md) for automatic v22 extraction. Review the draft before opting into `--observed`. The following examples use an already classified ledger.
 
 After simulation, [audit the trace against a combat log](route-audit.md) for missing spawns, absorbed attacks, shield balances, count differences, target-seconds, downtime and pull durations.
 

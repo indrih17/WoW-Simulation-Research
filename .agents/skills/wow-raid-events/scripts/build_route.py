@@ -20,6 +20,34 @@ def seconds(value, field):
     return number(value, field)
 
 
+def immunity(target):
+    """Only explicit, witnessed boss phases can use a static enemy."""
+    rows = target.get("phase_evidence", [])
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise ValueError("invalid phase evidence")
+    intervals = []
+    for phase in rows:
+        if type(phase.get("approved")) is not bool:
+            raise ValueError("phase approval must be boolean")
+        if not phase["approved"]:
+            continue
+        if target.get("kind") != "boss":
+            raise ValueError("approved immunity requires an independently classified boss")
+        for field in ("aura", "immune_records", "positive_records", "start_ms", "end_ms"):
+            if type(phase.get(field)) is not int:
+                raise ValueError(f"phase requires integer {field}")
+        if phase["aura"] <= 0 or phase["positive_records"] != 0 or phase["immune_records"] <= 0:
+            raise ValueError("missing or contradictory immunity evidence")
+        a, b = phase["start_ms"], phase["end_ms"]
+        if not round(target["start"]*1000) < a < b < round(target["end"]*1000):
+            raise ValueError("immunity must lie inside a single positive target window")
+        intervals.append((a, b))
+    intervals.sort()
+    if any(a <= end for (_, end), (a, _) in zip(intervals, intervals[1:])):
+        raise ValueError("overlapping or touching immunity intervals require review")
+    return intervals
+
+
 def validate(document):
     version = document.get("schema_version") if isinstance(document, dict) else None
     if type(version) is not int or version != 1:
@@ -51,9 +79,9 @@ def validate(document):
         if not isinstance(name, str) or not NAME.fullmatch(name):
             raise ValueError("target name must use safe ASCII letters/digits/underscore")
         final_name = f"{name}_P{pull:02d}"
-        if final_name in seen_names:
+        if final_name.lower() in seen_names:
             raise ValueError(f"name collision {final_name}; use unique spawn names")
-        seen_names.add(final_name)
+        seen_names.add(final_name.lower())
         start, end = seconds(target.get("start"), "start"), seconds(target.get("end"), "end")
         if end <= start or end > duration:
             raise ValueError(f"{guid}: require 0 <= start < end <= duration")
@@ -72,6 +100,7 @@ def validate(document):
         if npc_id is not None and (isinstance(npc_id, bool) or not isinstance(npc_id, int) or npc_id <= 0):
             raise ValueError("npc_id must be a positive integer when provided")
         clean.append({**target, "start": start, "end": end, "simc_name": final_name})
+        immunity(clean[-1])
     bl = document.get("bloodlust", [])
     if not isinstance(bl, list):
         raise ValueError("bloodlust must be a list of timestamps")
@@ -92,11 +121,17 @@ def coverage(targets):
     return windows
 
 
-def generate(document, exact=False, observed=False):
+def generate(document, exact=False, observed=False, fragment=False):
     duration, targets, bl = validate(document)
     draft = document.get("model") == "observed_windows"
     if draft and not observed:
         raise ValueError("review observed windows first, then use --observed for a proxy overlay")
+    partial = document.get("key", {}).get("completeness", {}).get("status") == "review"
+    if partial and not fragment:
+        raise ValueError("key completeness requires review, use --fragment for a partial diagnostic")
+    static = [t for t in targets if immunity(t)]
+    if static and not exact:
+        raise ValueError("boss phases require --exact")
     cooldown = max(5160.0, duration + 1)
     dummy_duration = duration + 1
     lines = [
@@ -114,6 +149,30 @@ def generate(document, exact=False, observed=False):
     ]
     if draft:
         lines.append("# Observed windows only. Unknown kinds use generic adds. Point observations omitted.")
+    if partial:
+        lines.append("# PARTIAL diagnostic only. Do not report as a complete key.")
+    if document.get("bloodlust_status") == "review":
+        lines.append("# Check bloodlust_pairs. Drums or uncertain gains omitted from the 40 s model.")
+    if any(p for t in targets for p in t.get("phase_evidence", []) if not p["approved"]):
+        lines.append("# Unapproved immunity candidates remain unmodeled. Review phase_evidence.")
+    if static:
+        # Dynamic adds do not exist when the tested engine resolves target names.
+        index = lines.index("desired_targets=1")
+        lines[index:index+1] = ["enemy=RouteAnchor"] + [
+            f"enemy={t['simc_name']}" for t in static] + ["active=none", "merge_enemy_priority_dmg=1"]
+        lines.append("# Static bosses. Invulnerability can clear debuffs and halt actors.")
+        for target in static:
+            intervals = [(0, round(target["start"]*1000)), *immunity(target),
+                         (round(target["end"]*1000), round(duration*1000))]
+            for a, b in intervals:
+                if b <= a:
+                    continue
+                span = fmt((b-a)/1000)
+                lines.append(f"raid_events+=/invulnerable,target={target['simc_name']},"
+                             f"timestamps={fmt(a/1000)},cooldown={fmt(cooldown)},duration={span},"
+                             f"duration_min={span},duration_max={span},retarget=1")
+    elif any(t["kind"] == "boss" for t in targets):
+        lines.append("merge_enemy_priority_dmg=1")
     lines.append("# Nominal target coverage in seconds, independent of combat state.")
     previous = 0
     for start, end in coverage(targets):
@@ -131,6 +190,9 @@ def generate(document, exact=False, observed=False):
                       f"# PULL {last_pull}",
                       "# ============================================================"]
         lines.append(f'# {target["confidence"]}; {target["origin"]}; {target["evidence"]}')
+        if immunity(target):
+            lines.append(f"# {target['simc_name']} uses the static boss windows above.")
+            continue
         lifetime = target["end"] - target["start"]
         event = (f'raid_events+=/adds,name={target["simc_name"]},'
                  f'timestamps={fmt(target["start"])},count=1,cooldown={fmt(cooldown)},'
@@ -155,10 +217,12 @@ def main():
     parser.add_argument("timeline", type=Path)
     parser.add_argument("--exact", action="store_true", help="Use fixed duration bounds")
     parser.add_argument("--observed", action="store_true", help="Allow a reviewed observation proxy")
+    parser.add_argument("--fragment", action="store_true", help="Allow a flagged partial diagnostic")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     try:
-        text = generate(json.loads(args.timeline.read_text(encoding="utf-8-sig")), args.exact, args.observed)
+        text = generate(json.loads(args.timeline.read_text(encoding="utf-8-sig")), args.exact,
+                        args.observed, args.fragment)
         if args.output:
             args.output.write_text(text, encoding="utf-8")
         else:

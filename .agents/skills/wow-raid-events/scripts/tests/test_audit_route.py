@@ -6,11 +6,12 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from audit_route import compare, mapping, read_key, read_trace, reconcile
 
-# Synthetic event prefixes only. No private combat log data.
+# Synthetic v22 rows. No private combat log data.
 HEADER = "COMBAT_LOG_VERSION,22,ADVANCED_LOG_ENABLED,1,BUILD_VERSION,12.1.0"
 START = 'CHALLENGE_MODE_START,"Test, zone",42,12,10,[]'
 END = "CHALLENGE_MODE_END,42,1,10,12345"
-HIT = 'SPELL_DAMAGE,Player-a,"One, Two",0x511,0,Creature-a,"Target",0xa48,0'
+HIT = ('SPELL_DAMAGE,Player-a,"One, Two",0x511,0,Creature-a,"Target",0xa48,0,77,Test,1,'
+       'Creature-a,0,90,100,' + '0,' * 15 + '10,12,-1,1,0,0,0,nil,nil,nil')
 
 
 def fixture():

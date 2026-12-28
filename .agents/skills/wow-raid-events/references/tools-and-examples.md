@@ -1,5 +1,7 @@
 # Scripts and examples
 
+For fixed-route JSON2 use [trace verification and independent series](route-validation.md). Keep [verify_run.py](../scripts/verify_run.py) diagnostics separate from [compare_runs.py](../scripts/compare_runs.py) statistical reports.
+
 Offline scripts require Python 3.10+ and the standard library. Run repository examples from its root. The optional [Warcraft CLI](warcraft-cli.md) separately requires Python 3.12+ and network dependencies.
 
 ## Compare normalized metrics

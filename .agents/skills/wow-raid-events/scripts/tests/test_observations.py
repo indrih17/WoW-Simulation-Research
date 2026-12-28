@@ -15,7 +15,7 @@ from reconstruct_route import reconstruct, npc_id
 from test_absorbs import SWING, SPELL
 from test_audit_route import START, END, HEADER, HIT
 
-A = HIT + ",77,Test,1"
+A = HIT
 B = A.replace("Creature-a", "Creature-b")
 GAIN = 'SPELL_AURA_APPLIED,Player-b,B,0x512,0,Player-a,A,0x511,0,32182,Test,1,BUFF'
 LOSS = GAIN.replace("APPLIED", "REMOVED")

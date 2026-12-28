@@ -37,7 +37,7 @@ class AbsorbTests(unittest.TestCase):
                                         [5000, 'Player-a', '77', 50]])
 
     def test_partial_absorb_and_damage_control(self):
-        landed = HIT.replace('SPELL_DAMAGE', 'SWING_DAMAGE_LANDED')
+        landed = HIT.replace('SPELL_DAMAGE', 'SWING_DAMAGE_LANDED').replace(',77,Test,1', '')
         hits, _, meta = run_key(SPELL, HIT, landed)
         self.assertEqual(hits['Creature-a'], (1000, 3000))
         self.assertEqual(meta['absorbs']['absorb_only'], [])

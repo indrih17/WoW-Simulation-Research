@@ -1,5 +1,7 @@
 # Validation
 
+For an observed Mythic+ key follow the [fixed-route checks](route-validation.md) before interpreting priority or total DPS.
+
 ## Timeline
 
 Check key boundaries, clock conversions, unique spawn identity, chain pulls, target origin, phase windows, player access, Bloodlust and confidence. Compare generated starts/ends against the ledger. Distinct lifetimes must not be merged merely for a cleaner profile.

@@ -17,9 +17,11 @@ Use UTF-8 for all files including redirected output. Omit `--key` for one start.
 - Check `last_nonhostile_ms`. Rerun with `--include-late` to extend previously hostile targets to later group damage records before key end. Periodic damage can persist through a flag change. Neither variant proves attackability or death. Single-time observations remain points with zero integrated duration.
 - The trace must contain one DPS Ranking section and end on the same millisecond. Pair each enemy summon with its first dismissal. Ignore duplicate dismissals at that time and cleanup at key end. Check [anchor and runtime behavior](validation.md) separately.
 
+See [fixed-route checks](route-validation.md) for v22 quote handling, the narrow exception for matched post-death swing snapshots, fragment screening, static bosses and runtime reconciliation.
+
 ## Shield evidence
 
-The default includes shield hits even when no damage reaches HP. Repeat with `--damage-only` for the previous window rule. This sets `key.absorbs` to null. A mirrored MISSED with reason ABSORB, an absorbed field on DAMAGE and a shield snapshot never add to the absorbed total. Missing SPELL_ABSORBED records can therefore leave gaps. No HP damage is summed.
+The default includes shield hits even when no damage reaches HP. Repeat with `--damage-only` for the previous window rule. This sets `key.absorbs` to null. A mirrored MISSED with reason ABSORB, an absorbed field on DAMAGE and a shield snapshot never add to the absorbed total. Missing SPELL_ABSORBED records can therefore leave gaps. HP damage stays separate in `contact`.
 
 Read `key.absorbs.by_target` and `group_total` for eligible absorbed amounts. `absorb_only` lists GUIDs without a qualifying ordinary damage record. Zero-amount swing damage records can still exist on shielded targets. Each cycle groups a destination, shield caster and shield spell ID. Its group records are [milliseconds, attacker GUID, attack spell ID or swing, absorbed amount]. Preserve equal records and separate pets unless ownership is established. The v22 layouts tested have 19 fields for swings and 22 for spells, counting the event name. The third field from the end gives the absorbed amount.
 

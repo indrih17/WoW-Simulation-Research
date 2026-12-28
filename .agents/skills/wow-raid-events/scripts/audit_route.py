@@ -8,13 +8,12 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from build_route import validate
+from build_route import immunity, validate
 from absorbs import AURAS, Shields
 from observations import Evidence, missing_impact
+from log_checks import DAMAGE, ENCOUNTERS, HEALS, MISSES, SwingPairs, completeness, parse_row
 
-DAMAGE = {"SWING_DAMAGE", "SWING_DAMAGE_LANDED", "SPELL_DAMAGE",
-          "SPELL_PERIODIC_DAMAGE", "RANGE_DAMAGE"}
-RELEVANT = DAMAGE | AURAS | {"CHALLENGE_MODE_START", "CHALLENGE_MODE_END", "UNIT_DIED",
+RELEVANT = DAMAGE | AURAS | ENCOUNTERS | HEALS | MISSES | {"CHALLENGE_MODE_START", "CHALLENGE_MODE_END", "UNIT_DIED",
                              "COMBATANT_INFO", "SPELL_ABSORBED"}
 CLOCK = re.compile(r"(\d+/\d+/\d{4} \d\d:\d\d:\d\d\.\d{3})(\d?)")
 EVENT = re.compile(r"(\d+\.\d{3}) Enemy '(.*?)' (summons|dismisses) (\S+)")
@@ -26,13 +25,14 @@ def ms(value):
     return int(value.replace(".", ""))
 
 
-def read_key(lines, key=None, include_late=False, damage_only=False, evidence=None):
+def read_key(lines, key=None, include_late=False, damage_only=False, evidence=None, expected=()):
     """Use millisecond wall time. Never combine attempts or mirrored files."""
     starts = 0
     selected = finished = False
     version = None
     hits, deaths, roster, late = {}, set(), set(), {}
     shields, damage_guids = Shields(), set()
+    swings, encounters = SwingPairs(), []
     for n, line in enumerate(lines, 1):
         stamp, _, payload = line.partition("  ")
         kind = payload.split(",", 1)[0]
@@ -61,7 +61,7 @@ def read_key(lines, key=None, include_late=False, damage_only=False, evidence=No
         if not match or not version:
             raise ValueError(f"line {n}: unsupported clock or missing version")
         clock = datetime.strptime(match[1], "%m/%d/%Y %H:%M:%S.%f")
-        row = next(csv.reader([payload], strict=True))
+        row = parse_row(payload, n)
         if kind == "CHALLENGE_MODE_START":
             zero, suffix, zone, level = clock, match[2], int(row[2]), int(row[4])
             continue
@@ -72,9 +72,13 @@ def read_key(lines, key=None, include_late=False, damage_only=False, evidence=No
             if int(row[1]) != zone or row[2] != "1" or int(row[3]) != level or t <= 0:
                 raise ValueError("selected key failed or end marker differs")
             duration = t
+            timer = int(row[4])
             selected, finished = False, True
             if key is not None:
                 break
+        elif kind in ENCOUNTERS:
+            encounters.append(dict(ms=t, id=int(row[1]), event=kind,
+                                   success=kind == "ENCOUNTER_END" and row[5] == "1"))
         elif kind == "COMBATANT_INFO":
             if row[1].startswith("Player-"):
                 roster.add(row[1])
@@ -87,12 +91,24 @@ def read_key(lines, key=None, include_late=False, damage_only=False, evidence=No
                 evidence.aura(row, t)
         elif row[5].startswith(("Creature-", "Vehicle-")):
             guid = row[5]
+            if evidence and kind in AURAS | MISSES | HEALS:
+                evidence.facts.event(row, t)
+            if kind in MISSES | HEALS:
+                continue
             if kind in AURAS:
                 shields.aura(row, t)
                 continue
             group = bool(int(row[3], 16) & 0x7)
             hostile = bool(int(row[7], 16) & 0x40)
             eligible = group and (hostile or (include_late and guid in hits))
+            if swings.observe(row, t, n, guid in deaths):
+                if evidence:
+                    evidence.facts.record(row, t, False)
+                continue
+            if eligible and guid in deaths:
+                raise ValueError(f"line {n}: damage after death requires manual review")
+            if evidence:
+                evidence.facts.record(row, t, eligible)
             if kind == "SPELL_ABSORBED":
                 shields.absorb(row, t, eligible)
             elif eligible:
@@ -105,8 +121,6 @@ def read_key(lines, key=None, include_late=False, damage_only=False, evidence=No
                 if guid in hits:
                     late[guid] = max(t, late.get(guid, t))
                 continue
-            if guid in deaths:
-                raise ValueError(f"line {n}: damage after death requires manual review")
             first, last = hits.get(guid, (t, t))
             hits[guid] = min(first, t), max(last, t)
     if include_late:
@@ -117,18 +131,38 @@ def read_key(lines, key=None, include_late=False, damage_only=False, evidence=No
     if evidence:
         evidence.finish(roster, duration)
     return hits, duration, {"start": zero.isoformat(timespec="milliseconds"), "suffix": suffix,
+                            "completeness": completeness(timer, duration, encounters, len(roster), expected),
+                            "late_swing_mirrors": swings.mirrors,
                             "absorbs": None if damage_only else shields.report(damage_guids),
                             "build": version, "zone": zone, "level": level,
                             "players": len(roster), "with_death": len(deaths & hits.keys()),
                             "include_late": include_late, "last_nonhostile_ms": late}
 
 
-def read_trace(lines, duration, anchor_hits=None):
+STATIC = re.compile(r"(\d+\.\d{3}) Enemy '(.*?)' (gains|loses) Buff 'invulnerable'")
+
+
+def static_windows(document):
+    """Expected blocked intervals, including time outside the observed lifetime."""
+    duration, targets, _ = validate(document)
+    result = {}
+    for row in targets:
+        phases = immunity(row)
+        if phases:
+            start, end = round(row["start"]*1000), round(row["end"]*1000)
+            result[row["simc_name"]] = (start, end, phases)
+    return result
+
+
+def read_trace(lines, duration, anchor_hits=None, static=None):
     windows, active = {}, {}
     anchors = set()
     positive = defaultdict(list)
+    toggles = defaultdict(list)
     longest = reports = 0
     for line in lines:
+        if static and (toggle := STATIC.match(line)) and toggle[2] in static:
+            toggles[toggle[2]].append((ms(toggle[1]), toggle[3]))
         if line.startswith("DPS Ranking:"):
             reports += 1
         stamp = STAMP.match(line)
@@ -153,6 +187,20 @@ def read_trace(lines, duration, anchor_hits=None):
             windows[actor] = start, t
         elif actor not in windows or t not in (windows[actor][1], duration):
             raise ValueError("unmatched or ambiguous dismissal")
+    for actor, (a, b, phases) in (static or {}).items():
+        expected = []
+        for start, end in [(0, a), *phases, (b, duration)]:
+            if end > start:
+                expected.append((start, "gains"))
+                if end < duration:
+                    expected.append((end, "loses"))
+        actual = toggles[actor]
+        if actual and actual[-1] == (duration, "loses") and b < duration:
+            actual.pop()
+        if actor in windows or len(expected) != len(actual) or any(
+                abs(t-u) > 1 or op != other for (t, op), (u, other) in zip(expected, actual)):
+            raise ValueError(f"{actor}: invulnerability transitions differ from ledger")
+        windows[actor] = (actual[1][0] if a else 0, actual[-1][0] if b < duration else duration)
     if longest != duration or reports != 1 or active or not windows:
         raise ValueError(f"need one complete English CLI trace with adds, end {duration} ms (saw {longest})")
     if anchor_hits is not None:
@@ -164,7 +212,7 @@ def read_trace(lines, duration, anchor_hits=None):
 def mapping(path):
     if path.suffix.lower() == ".json":
         _, targets, _ = validate(json.loads(path.read_text(encoding="utf-8-sig")))
-        return ({t["guid"]: t["simc_name"] + "1" for t in targets},
+        return ({t["guid"]: t["simc_name"] + ("" if immunity(t) else "1") for t in targets},
                 {t["guid"]: t["pull"] for t in targets})
     names = {}
     pending = None
@@ -316,6 +364,8 @@ def main():
     parser.add_argument("mapping", type=Path, help="generator ledger or GUID-commented .simc")
     parser.add_argument("--key", type=int, help="1-based start index, including failed attempts")
     parser.add_argument("--player", help="Exact player GUID or self for local player evidence")
+    parser.add_argument("--proc-id", type=int, action="append", default=[], help="Verified proc ID")
+    parser.add_argument("--expected-encounter", type=int, action="append", default=[])
     parser.add_argument("--priority-guid", action="append", default=[],
                         help="Observed priority spawn GUID (repeatable)")
     parser.add_argument("--damage-only", action="store_true",
@@ -323,16 +373,34 @@ def main():
     parser.add_argument("--include-late", action="store_true",
                         help="also extend known targets to subsequent non-hostile damage records")
     args = parser.parse_args()
+    if any(i <= 0 for i in args.expected_encounter + args.proc_id):
+        parser.error("IDs must be positive integers")
     try:
-        evidence = Evidence(args.player)
+        evidence = Evidence(args.player, procs=args.proc_id)
         with args.combat_log.open(encoding="utf-8-sig") as stream:
-            hits, duration, meta = read_key(stream, args.key, args.include_late, args.damage_only, evidence)
+            hits, duration, meta = read_key(stream, args.key, args.include_late, args.damage_only,
+                                            evidence, args.expected_encounter)
         anchor_hits = []
+        static = {}
+        if args.mapping.suffix.lower() == ".json":
+            ledger = json.loads(args.mapping.read_text(encoding="utf-8-sig"))
+            if round(validate(ledger)[0]*1000) != duration:
+                raise ValueError("ledger duration differs from selected key")
+            static = static_windows(ledger)
+            previous = ledger.get("key", {})
+            if any(previous.get(k, meta[k]) != meta[k] for k in ("start", "zone", "level", "build")):
+                raise ValueError("ledger key differs from selected log")
+            if previous.get("completeness", {}).get("status") == "review":
+                meta["completeness"]["status"] = "review"
+                meta["completeness"]["flags"].append("ledger_requires_review")
         with args.trace.open(encoding="utf-8-sig") as stream:
-            trace = read_trace(stream, duration, anchor_hits)
+            trace = read_trace(stream, duration, anchor_hits, static)
         names, pulls = mapping(args.mapping)
         report = reconcile(hits, trace, duration, names, pulls)
         report["positive_anchor_hits"] = anchor_hits
+        report["static_boss_phases_ms"] = static
+        report["scope"] = ("fragment" if meta["completeness"]["status"] == "review"
+                           else "observed presence, including immune periods")
         report["missing_impact"] = missing_impact(
             hits, report["log_only"], evidence, meta, set(args.priority_guid))
         print(json.dumps({"schema_version": 1, "key": meta, "duration_ms": duration,

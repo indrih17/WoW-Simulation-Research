@@ -1,5 +1,12 @@
 # Reproductions and regressions
 
+## Verify in the game client
+
+1. State the competing predictions for each mechanic, including fixes under re-review. Pick a positive case and a control that give different observable results. Record Live or PTR, client build, date, talents, gear, buffs, resources and targets. Change one condition at a time.
+2. Open the Combat Log tab inside WoW and check filters, sources, targets and event types. Reproduce both cases. Keep the relevant lines with timestamps and a screenshot, recording or direct transcription from that tab. For random effects record repeats and eligible opportunities. Check visible buffs, cooldowns or resource values alongside the journal when needed.
+3. Compare the in-game observations with the predictions, exported logs, spell data and SimC separately. Exports and parsers may omit or misrepresent events. A missing line alone cannot establish that an event never occurred. If evidence conflicts, repeat with tighter controls and retain the discrepancy.
+4. Report the game result per claim and build separately from the simulator regression result. With no client observation, an ambiguous journal or insufficient trials, mark it **unverified in game** and give the smallest remaining test. Never infer a hidden implementation from a matching visible outcome.
+
 ## Establish a matched baseline
 
 1. Preserve input order, profile, APL, talents, equipment, scenario, options and SHA in isolation. For PTR, place `ptr=1` before actor creation. In APL Lab use an earlier-loaded file so the /simc export starts with the character declaration. On a PTR item lookup followed by a BCP failure, check database selection and ID first.

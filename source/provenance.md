@@ -1,5 +1,9 @@
 # Provenance and source preservation
 
+## 2026-12-30 · In-game verification of SimC mechanics
+
+At the owner's request, [simc-dev](../.agents/skills/simc-dev/SKILL.md) now requires a [controlled check in the WoW Combat Log tab](../.agents/skills/simc-dev/references/testing.md#verify-in-the-game-client) for new and existing mechanics. Spell records and exported logs can be inaccurate or incomplete. Earlier observations retain their original scope. Agreement across those sources and a passing simulator regression cannot establish in-game verification.
+
 ## 2026-12-28 · Iteration boundaries, DoTs and finite target replay
 
 The [iteration controls](../.agents/skills/wow-raid-events/references/iteration-controls.md) supersede the terminal timing in `cca6e38bda5e530023d48e58e3b4341ccfdb895f`. Source logs and original methodology unchanged. The following simulated checks used the same Guardian and Live 12.1.7.71319 CLI identified below. Inputs and trace details remain private. Synthetic tests ship with the skill.

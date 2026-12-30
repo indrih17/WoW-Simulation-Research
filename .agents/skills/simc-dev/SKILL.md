@@ -11,6 +11,8 @@ For combat-log reconstruction, MDT, route modeling or Raidbots analysis, use `wo
 
 ## Establish scope and evidence
 
+**Verify every game mechanic in WoW's in-game Combat Log.** SpellDataDump, DBC, exported WoWCombatLog files and Warcraft Logs can be wrong or incomplete, even when they agree. Use them to form hypotheses and design controls. SimC traces establish simulator behavior only. Apply this rule to previous fixes as well. Mark a mechanic **unverified in game** until a [controlled in-game check](references/testing.md#verify-in-the-game-client) distinguishes the proposed behavior from alternatives. If the journal omits the deciding detail, leave the claim open.
+
 1. Identify the checkout, fork, target branch, merge base, head SHA, local changes and actual executable. Preserve user work and any explicitly requested historical baseline. For PRs, items and consumables start with [review guidance](references/review.md). Inventory all changed behaviors, including registrations, defaults, disabled drivers and generated inputs.
 2. State the observable failure, expected behavior and a control that would distinguish competing explanations. For a new feature identify a decision the result would change and try existing input, options, expressions or report fields first. If they suffice, demonstrate the working input before expanding the API.
 3. Check current upstream for overlap by aliases, item, driver and spell IDs and code symbols. Search open, closed and merged PRs, issues, related branches and reverts. Use local `git log -S`, `git log -G` and blame. Disclose inaccessible sources. Recheck the target before submission.
